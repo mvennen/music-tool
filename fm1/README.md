@@ -21,8 +21,14 @@ Wählbar über das Menü auf der Seite oder am Keyboard mit **Shift + Scene ▲*
 - **FELUCCA**: 9 Engines, z. B. Analog, 4-OP-FM, LOFI-Chiptune und Granular.
 - **MELODEE**: Prophet-5, Casio CZ-1, DX7 und SID-Chip (C64).
 - **X0X**: zwei TB-303, TR-909, TR-808 und Breakbeats.
+- **JANGADA**: 13 Engines mit 4 Spuren, u. a. SUPER SAW (Analog) und LOFI (8-Bit), voll gemappt mit Parameternamen auf den SL-Displays.
+- **LCD-4**: NES-/Gameboy-Leads, Juno, 303 und Drums, mit Game-&-Watch-Bildschirm.
 
-Bei den Community-Firmwares steuert das SL MkIII das FM-1-Panel: Knobs, Buttons, Pads als Tasten bzw. Schritte, Fader 8 als Master, Tastatur per MIDI (X0X: über die Panel-Tasten).
+**Jangada am SL:** Soft-Reihe 1 wählt die Seite (OSZ/FILTER, ENGINE 2, HÜLLE, LFO, ARP, SKALA, FX, MOD), die 8 Knobs regeln deren Parameter.
+Soft-Reihe 2: ENG−, ENG+, PRESET−, PRESET+, OCT−, OCT+, PLAY, PANIC. Pads = 16 Presets der Engine (Pads ▲▼ blättern).
+Fader 1–4 = Spur-Lautstärke, 5–7 = BPM, Delay, Reverb, 8 = Master. Fader-Buttons 1–4 = Spuren stumm.
+
+Bei den Community-Firmwares steuert das SL MkIII das FM-1-Panel: Knobs, Buttons, Pads als Tasten bzw. Schritte, Fader 8 als Master, Tastatur per MIDI (X0X und LCD-4: über die Panel-Tasten).
 Was die Regler gerade tun, zeigt nur das FM-1-Bild auf der Seite, denn diese Firmwares geben ihre Parameternamen nicht heraus.
 Felucca speichert seine Projekte im Browser.
 

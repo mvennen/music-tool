@@ -37,7 +37,15 @@ class AltFirmware extends AudioWorkletProcessor {
           ex.web_master(m.master ?? 800); ex.web_boot();
           this.sentWrites = ex.web_flash_writes_count();
         } else if (this.abi === 'melodee') ex.web_boot(m.master ?? 800);
-        else { ex.web_master(m.master ?? 2800); ex.web_boot(); }
+        else {
+          const max = ex.web_store_max ? ex.web_store_max() : 0;
+          for (const [obj, bytes] of Object.entries(m.store || {})) {
+            const b = new Uint8Array(bytes).subarray(0, max);
+            new Uint8Array(ex.memory.buffer, ex.web_store(+obj), b.length).set(b); ex.web_store_set_len(+obj, b.length);
+          }
+          if (ex.web_store_writes) this.sentWrites = ex.web_store_writes();
+          ex.web_master(m.master ?? 2800); ex.web_boot();
+        }
         this.port.postMessage({ type: 'ready', abi: this.abi, midi: !!(ex.web_midi || ex.web_midi_in) });
       } catch (err) { this.port.postMessage({ type: 'error', message: String(err?.message || err) }); }
       return;
@@ -103,7 +111,14 @@ class AltFirmware extends AudioWorkletProcessor {
         msg.sectors = out;
       }
     }
-    if (msg.leds !== undefined || msg.fb || msg.sectors) this.port.postMessage(msg, transfer);
+    if (this.abi === 'x0x' && ex.web_store_writes) {
+      const w = ex.web_store_writes();
+      if (w !== this.sentWrites) {
+        this.sentWrites = w; msg.store = {};
+        for (let o = 0; o < ex.web_nobj(); o++) { const n = ex.web_store_len(o); if (n >= 0) msg.store[o] = new Uint8Array(mem, ex.web_store(o), n).slice(); }
+      }
+    }
+    if (msg.leds !== undefined || msg.fb || msg.sectors || msg.store) this.port.postMessage(msg, transfer);
   }
   process(_, outputs) {
     if (this.dead) return false;

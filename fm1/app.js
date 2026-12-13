@@ -130,6 +130,8 @@ const FIRMWARES = [
   { id: 'open', name: 'FM1 OPEN', desc: 'Original-Firmware V14: DX7-FM, 303, 808, PSG (8-Bit), Pluck, Sampler – 8 Spuren' },
   { id: 'felucca', name: 'FELUCCA', file: 'firmwares/felucca.wasm', desc: 'Felucca (hugelton): 9 Engines – Analog, 4-OP-FM, Phase, LOFI-Chiptune, Sample, Voice, Trio, Orgel, Granular' },
   { id: 'melodee', name: 'MELODEE', file: 'firmwares/melodee.wasm', desc: 'Melodee (keremimo): Prophet-5, Casio CZ-1, DX7/FM6 und SID-Chip (C64) – 8-Bit pur' },
+  { id: 'jangada', name: 'JANGADA', file: 'firmwares/jangada.wasm', desc: 'Jangada (zednaked): 13 Engines mit 250 Presets – SUPER SAW, LOFI-8-Bit, 6-OP-FM, Physical Modeling, Granular. Alle Parameter mit Namen auf den SL-Displays.' },
+  { id: 'lcd4', name: 'LCD-4', file: 'firmwares/lcd4.wasm', desc: 'LCD-4 (devrvega): Pocket-Groovebox mit NES/Gameboy-Leads, Juno, 303, 808/909 und Game-&-Watch-Grafik' },
   { id: 'x0x', name: 'X0X', file: 'firmwares/x0x.wasm', desc: 'X0X (charlesvestal): zwei TB-303, TR-909, TR-808 und Breakbeats – Acid-Groovebox' },
 ];
 const isAlt = () => S.firmware !== 'open';
@@ -155,23 +157,149 @@ async function loadFirmware(id) {
     renderFirmwareUi();
     return ready;
   }
+  if (fw.id === 'jangada') return loadJangada(fw);
   const [wasm, sectors] = await Promise.all([
     fetch(fw.file).then(r => { if (!r.ok) throw new Error(fw.file + ' fehlt'); return r.arrayBuffer(); }),
     idb.get('sectors:' + fw.id).catch(() => undefined),
   ]);
+  const storeObjs = await idb.get('store:' + fw.id).catch(() => undefined);
   const node = fmNode = new AudioWorkletNode(ctx, 'fm1-alt', { numberOfInputs: 0, outputChannelCount: [2] });
   const ready = new Promise((res, rej) => node.port.addEventListener('message', e => {
     if (e.data.type === 'ready') { S.altInfo = e.data; res(); } else if (e.data.type === 'error') rej(new Error(e.data.message));
   }));
   node.port.onmessage = e => onAlt(e.data);
   node.onprocessorerror = e => console.warn('Worklet-Absturz', e.message || e);
-  node.port.postMessage({ type: 'load', wasm, sectors, master: S.master });
+  node.port.postMessage({ type: 'load', wasm, sectors, store: storeObjs, master: S.master });
   node.connect(fx.master);
   S.fm = altState(0, 0, 0);
   renderFirmwareUi();
   ready.then(() => { sl.notify('FIRMWARE', fw.name); say(`${fw.name} läuft.`); }).catch(e => say('Firmware-Fehler: ' + e.message));
   return ready;
 }
+// ---------------- Jangada: DSP mit Parameter-API, voll auf das SL MkIII gemappt ----------------
+const JG_PAGES = [
+  ['OSZ/FILTER', [64, 65, 66, 67, 68, 69, 70, 71]], ['ENGINE 2', [72, 73, 74, 75, 76, 77, 78, 79]],
+  ['HUELLE', [0, 1, 2, 3, 4, 5, 6, 7]], ['LFO', [8, 9, 10, 11, 12, 13, 14, 15]],
+  ['ARP', [17, 18, 19, 20, 21, 22, 23, 24]], ['SKALA', [25, 26, 27, 28, 61, 37, 38, 44]],
+  ['FX', [33, 34, 35, 36, 39, 29, 30, 31]], ['MOD', [49, 50, 51, 52, 53, 54, 55, 56]],
+];
+const JG_ROW2 = ['ENG -', 'ENG +', 'PRESET -', 'PRESET +', 'OCT -', 'OCT +', 'PLAY', 'PANIC'];
+S.jg = { page: 0, presetBank: 0, state: null, engines: [] };
+const isJg = () => S.firmware === 'jangada';
+function jg(calls, extra = {}) { fmNode?.port.postMessage({ calls, ...extra }); }
+async function loadJangada(fw) {
+  const wasm = await fetch(fw.file).then(r => { if (!r.ok) throw new Error(fw.file + ' fehlt'); return r.arrayBuffer(); });
+  if (!jgModuleAdded) { await ctx.audioWorklet.addModule('jangada-worklet.js'); jgModuleAdded = true; }
+  const node = fmNode = new AudioWorkletNode(ctx, 'jangada-dsp', { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { wasm } });
+  const ready = new Promise(res => node.port.addEventListener('message', e => { if (e.data.type === 'ready') res(); }));
+  node.port.onmessage = e => onJg(e.data);
+  node.connect(fx.master);
+  S.fm = altState(0, 0, 0);
+  renderFirmwareUi();
+  jg([], { ids: JG_PAGES[S.jg.page][1] });
+  ready.then(() => { sl.notify('FIRMWARE', 'JANGADA'); say('Jangada läuft: Pads wählen Presets, Soft-Reihe 1 die Parameter-Seiten.'); });
+  return ready;
+}
+let jgModuleAdded = false;
+function onJg(m) {
+  if (m.type === 'ready') { S.jg.engines = m.engines; return; }
+  if (m.type !== 'state') return;
+  S.jg.state = m;
+  const st = S.fm.state; st[14] = m.playing ? 1 : 0;
+  drawJgLcd(); refreshSL();
+}
+const jgEngine = () => { const st = S.jg.state; return st ? S.jg.engines[st.tracks[st.sel].engine] : null; };
+function jgSetPage(p) { S.jg.page = p; jg([], { ids: JG_PAGES[p][1] }); sl.notify('SEITE', JG_PAGES[p][0]); }
+function jgKnob(i, d) {
+  const st = S.jg.state; if (!st) return;
+  const par = st.params[i]; if (!par || !par.label || par.label === '-') return;
+  const range = par.max - par.min, step = range > 40 ? d : Math.sign(d);
+  const v = Math.max(par.min, Math.min(par.max, par.v + step));
+  par.v = v; jg([['st_param', st.sel, par.id, v]]);
+}
+function jgFader(i, v) {
+  const st = S.jg.state; if (!st) return;
+  if (i < 4) return jg([['st_param', i, 0, v]]);
+  if (i === 7) { S.master = Math.round(v * 1023 / 127); return jg([['st_master', Math.round(v * 4096 / 127)]]); }
+  const g = st.globals[i - 3]; // 4: Delay-Mix, 5: Delay-Feedback, 6: Reverb-Größe
+  if (g) jg([['st_global', g.id, Math.round(g.min + (g.max - g.min) * v / 127)]]);
+}
+function jgSoft(i, down) {
+  const st = S.jg.state; if (!st || !down) return;
+  if (i < 8) return jgSetPage(i);
+  if (i >= 16) { const t = i - 16; if (t < 4) jg([['st_param', t, 40, st.tracks[t].mute ? 0 : 1]]); return; }
+  const tr = st.tracks[st.sel], ne = S.jg.engines.length;
+  switch (i - 8) {
+    case 0: case 1: { const e = (tr.engine + (i === 8 ? -1 : 1) + ne) % ne; jg([['st_engine', st.sel, e], ['st_preset', st.sel, 0]]); sl.notify('ENGINE', S.jg.engines[e]?.name || ''); break; }
+    case 2: case 3: { const n = S.jg.engines[tr.engine]?.presets.length || 1, p = (tr.preset + (i === 10 ? -1 : 1) + n) % n; jg([['st_preset', st.sel, p]]); sl.notify('PRESET', S.jg.engines[tr.engine]?.presets[p] || ''); break; }
+    case 4: case 5: jg([['st_octave', st.octave + (i === 12 ? -1 : 1)]]); break;
+    case 6: jg([['st_play', st.playing ? 0 : 1]]); break;
+    case 7: jg([['st_panic'], ['st_drone_off']]); break;
+  }
+}
+function jgPad(p, down) {
+  const st = S.jg.state; if (!st || !down) return;
+  const tr = st.tracks[st.sel], presets = S.jg.engines[tr.engine]?.presets || [];
+  const idx = S.jg.presetBank * 16 + p;
+  if (idx >= presets.length) return;
+  jg([['st_preset', st.sel, idx]]); sl.notify(`PRESET ${idx + 1}`, presets[idx]);
+}
+const rgbOf = c => [(c >> 16) & 255, (c >> 8) & 255, c & 255].map(x => x >> 1);
+function drawJgSL() {
+  const st = S.jg.state; if (!st) return;
+  const eng = jgEngine(), tr = st.tracks[st.sel], col = eng ? rgbOf(eng.color) : WHITE;
+  st.params.forEach((p, i) => {
+    const ok = p.label && p.label !== '-';
+    const norm = ok && p.max > p.min ? Math.round((p.v - p.min) * 127 / (p.max - p.min)) : null;
+    sl.column(i, ok ? [p.label, p.text, JG_PAGES[i][0].slice(0, 9), JG_ROW2[i]] : ['', '', JG_PAGES[i][0].slice(0, 9), JG_ROW2[i]], col, norm, false);
+  });
+  sl.column(8, [`T${st.sel + 1} ${eng?.name || ''}`, eng?.presets[tr.preset] || '', `SEITE ${JG_PAGES[S.jg.page][0]}`, `${st.playing ? 'PLAY ' : ''}OKT ${st.octave >= 0 ? '+' : ''}${st.octave} ${st.globals[0].text}`], col);
+  for (let i = 0; i < 8; i++) sl.rgb(LED.soft + i, i === S.jg.page ? [127, 127, 127] : dim(col, 0.25));
+  const row2 = [[60, 40, 127], [60, 40, 127], [127, 80, 0], [127, 80, 0], [0, 80, 127], [0, 80, 127], st.playing ? [0, 127, 0] : [0, 30, 0], [127, 0, 0]];
+  row2.forEach((c, i) => sl.rgb(LED.soft + 8 + i, c));
+  for (let t = 0; t < 8; t++) {
+    const tt = st.tracks[t];
+    if (t < 4) {
+      const c = rgbOf(S.jg.engines[tt.engine]?.color || 0x808080);
+      sl.rgb(LED.fader + t, tt.mute ? [20, 0, 0] : dim(c, 0.1 + 0.9 * tt.level / 127));
+      sl.rgb(LED.soft + 16 + t, tt.mute ? [40, 0, 0] : dim(c, t === st.sel ? 1 : 0.35));
+    } else { sl.rgb(LED.fader + t, [30, 30, 50]); sl.rgb(LED.soft + 16 + t, OFF); }
+  }
+  const presets = eng?.presets || [];
+  for (let p = 0; p < 16; p++) {
+    const idx = S.jg.presetBank * 16 + p;
+    sl.rgb(LED.pad + p, idx >= presets.length ? OFF : idx === tr.preset ? [127, 127, 127] : dim(col, /SUPER|8BIT|PULSE|CHIP|ARP/.test(presets[idx]) ? 0.9 : 0.3));
+  }
+  sl.rgb(LED.play, st.playing ? [0, 127, 0] : [0, 25, 0]);
+  sl.rgb(LED.padsUp, S.jg.presetBank ? [127, 127, 127] : [20, 20, 20]);
+  sl.rgb(LED.padsDown, presets.length > (S.jg.presetBank + 1) * 16 ? [127, 127, 127] : [20, 20, 20]);
+}
+function drawJgLcd() {
+  const st = S.jg.state; if (!st) return;
+  const eng = jgEngine(), tr = st.tracks[st.sel], c = eng ? '#' + eng.color.toString(16).padStart(6, '0') : '#888';
+  const g = lcd; g.fillStyle = '#05070b'; g.fillRect(0, 0, 240, 240);
+  g.fillStyle = c; g.fillRect(0, 0, 240, 3);
+  g.font = 'bold 15px monospace'; g.fillStyle = '#fff'; g.fillText(`T${st.sel + 1} ${eng?.name || ''}`, 6, 22);
+  g.font = '12px monospace'; g.fillStyle = c; g.fillText(eng?.presets[tr.preset] || '', 6, 40);
+  g.fillStyle = '#8b93ab'; g.fillText(`${JG_PAGES[S.jg.page][0]} · ${st.globals[0].text} · ${st.playing ? 'PLAY' : 'STOP'}`, 6, 56);
+  st.params.forEach((p, i) => {
+    const x = 6 + (i % 4) * 58, y = 74 + Math.floor(i / 4) * 52;
+    g.fillStyle = '#11141c'; g.fillRect(x, y, 54, 46);
+    if (!p.label || p.label === '-') return;
+    g.fillStyle = '#8b93ab'; g.font = '10px monospace'; g.fillText(p.label, x + 3, y + 12);
+    g.fillStyle = '#fff'; g.font = '11px monospace'; g.fillText(p.text.slice(0, 8), x + 3, y + 28);
+    g.fillStyle = c; g.fillRect(x + 3, y + 36, 48 * (p.v - p.min) / Math.max(1, p.max - p.min), 4);
+  });
+  st.tracks.forEach((t, i) => {
+    const x = 6 + i * 58, y = 186;
+    g.fillStyle = i === st.sel ? '#26304f' : '#11141c'; g.fillRect(x, y, 54, 44);
+    g.fillStyle = t.mute ? '#633' : '#fff'; g.font = '10px monospace';
+    g.fillText(`${i + 1} ${(S.jg.engines[t.engine]?.name || '').slice(0, 6)}`, x + 3, y + 14);
+    g.fillStyle = '#8b93ab'; g.fillText((S.jg.engines[t.engine]?.presets[t.preset] || '').slice(0, 8), x + 3, y + 28);
+    g.fillStyle = '#' + (S.jg.engines[t.engine]?.color || 0x888888).toString(16).padStart(6, '0'); g.fillRect(x + 3, y + 36, 48 * t.level / 127, 3);
+  });
+}
+
 function nextFirmware(d = 1) {
   const i = FIRMWARES.findIndex(f => f.id === S.firmware);
   const fw = FIRMWARES[(i + d + FIRMWARES.length) % FIRMWARES.length];
@@ -202,6 +330,7 @@ function onAlt(m) {
     lcd.putImageData(altImg, 0, 0);
   }
   if (m.sectors) idb.set('sectors:' + S.firmware, m.sectors).catch(() => {});
+  if (m.store) idb.set('store:' + S.firmware, m.store).catch(() => {});
   if (m.leds !== undefined) { S.fm = altState(m.leds, m.keys, m.playing); renderFmUi(); refreshSL(); }
 }
 function renderFirmwareUi() {
@@ -221,6 +350,19 @@ function fm(type, extra = {}, transfer = []) {
 }
 const fmFire = (type, extra = {}) => {
   if (!fmNode) return;
+  if (isJg()) { // Jangada: MIDI und die wichtigsten Panel-Funktionen über die Parameter-API
+    const st = S.jg.state;
+    if (type === 'midi') return jg([['st_midi', extra.data[0], extra.data[1] ?? 0, extra.data[2] ?? 0]]);
+    if (type === 'panic') return jg([['st_panic'], ['st_drone_off']]);
+    if (type === 'control' && st) {
+      const { kind, index, value } = extra;
+      if (kind === 2 && index === ENC.select) jg([['st_select', Math.max(0, Math.min(3, st.sel + Math.sign(value)))]]);
+      else if (kind === 2 && index === ENC.presets) jgSoft(value < 0 ? 10 : 11, true);
+      else if (kind === 0 && index === BTN.play && value) jg([['st_play', st.playing ? 0 : 1]]);
+      else if (kind === 3) jg([['st_master', Math.round(value * 4)]]);
+    }
+    return;
+  }
   if (isAlt()) { // Community-Firmwares: nur Panel und MIDI
     if (type === 'panic') { fmNode.port.postMessage({ type: 'release' }); for (let ch = 0; ch < 16; ch++) fmNode.port.postMessage({ type: 'midi', data: [0xB0 | ch, 123, 0] }); return; }
     if (!['control', 'midi', 'release'].includes(type)) return;
@@ -284,7 +426,7 @@ function loadPreset(i) {
 }
 
 // ---------------- Noten-Routing ----------------
-const fmChannel = () => { const t = S.fm ? S.fm.state[0] : 0; return t === 7 ? 9 : t; };
+const fmChannel = () => { if (isJg()) return S.jg.state?.sel ?? 0; const t = S.fm ? S.fm.state[0] : 0; return t === 7 ? 9 : t; };
 function targets() { return S.layer ? ['fm1', 'saw'] : [S.mode]; }
 function noteOn(note, vel, from = 'keys') {
   const tg = targets();
@@ -357,7 +499,10 @@ sl.addEventListener('cc', e => {
     case CC.sceneBottom: return setMode('saw');
     case CC.options: S.layer = !S.layer; store.set('layer', S.layer); sl.notify('LAYER', S.layer ? 'FM-1 + SAW-CHIP' : 'aus'); return refreshAll();
     case CC.clear: return panic();
-    case CC.grid: case CC.padsUp: case CC.padsDown:
+    case CC.padsUp: case CC.padsDown:
+      if (isJg()) { const n = jgEngine()?.presets.length || 16; S.jg.presetBank = Math.max(0, Math.min(Math.ceil(n / 16) - 1, S.jg.presetBank + (cc === CC.padsUp ? -1 : 1))); sl.notify('PRESETS', `Bank ${S.jg.presetBank + 1}`); return refreshSL(); }
+      // fallthrough
+    case CC.grid:
       S.padBank = cc === CC.padsUp ? 0 : cc === CC.padsDown ? 1 : 1 - S.padBank;
       sl.notify('PADS', S.padBank ? 'OP1-6 / Spuren 1-8' : 'Noten / Schritte'); return refreshAll();
     case CC.trackLeft: case CC.trackRight: {
@@ -388,6 +533,7 @@ sl.addEventListener('cc', e => {
 });
 const playing = () => !!(S.fm && S.fm.state[14]);
 function knob(i, d) {
+  if (S.mode !== 'saw' && isJg()) return jgKnob(i, d);
   if (S.mode === 'saw') {
     const [k] = SAW_KNOBS(S.saw)[i];
     return setSaw(k, Math.max(0, Math.min(1, S.saw[k] + d / (S.shift ? 400 : 100))));
@@ -411,10 +557,12 @@ function allExtras() { return (S.fm?.screen?.targets || []).filter(t => t.label 
 const PAGE_NAMES = { 0: 'HOME', 1: 'SEQ', 2: 'SELECT', 3: 'ENVELOPE', 4: 'LFO', 6: 'GLOBAL', 8: 'SAVE', 10: 'FX', 15: 'EDIT', 16: 'PRESETS' };
 function fader(i, v) {
   if (S.mode === 'saw') return setSaw(SAW_FADERS[i][0], v / 127);
+  if (isJg()) return jgFader(i, v);
   if (isAlt()) { if (i === 7) { S.master = Math.round(v * 1023 / 127); control(3, 0, S.master); refreshSL(); } return; }
   bridge('sl_track_volume', i, v);
 }
 function soft(i, down) {
+  if (isJg() && (S.mode !== 'saw' || i >= 16)) return jgSoft(i, down);
   if (i >= 16) { // Buttons unter den Fadern: Mute (mit Shift: Solo)
     if (down) bridge('sl_mix_toggle', i - 16, S.shift ? 1 : 0);
     return;
@@ -450,6 +598,7 @@ sl.addEventListener('pad', e => {
     } else { for (const n of S.padNotes.get(pad) || []) noteOff(n, 'pad' + pad); S.padNotes.delete(pad); }
     return;
   }
+  if (isJg()) return jgPad(pad, down);
   if (S.padBank === 0) return control(1, WHITE_KEYS[pad], down ? 1 : 0);
   if (pad < 6) return control(1, BLACK['OP' + (pad + 1)], down ? 1 : 0);
   if (!down) return;
@@ -518,8 +667,18 @@ function numericValue(v) {
 let slTimer;
 function refreshSL() { if (!slTimer) slTimer = setTimeout(() => { slTimer = null; drawSL(); renderVirtual(); }, 30); }
 function refreshAll() { renderSawUi(); renderFmUi(); refreshSL(); keyLeds(); }
+function drawCommonSL() {
+  const saw = S.mode === 'saw', sawColor = S.saw.wave ? [10, 127, 30] : [127, 30, 100];
+  sl.rgb(LED.stop, [40, 40, 40]); sl.rgb(LED.loop, [60, 40, 0]); sl.rgb(LED.record, [25, 0, 0]);
+  for (const id of [LED.rewind, LED.forward, LED.trackLeft, LED.trackRight, LED.screenUp, LED.screenDown, LED.clear, LED.grid]) sl.rgb(id, [30, 30, 30]);
+  sl.rgb(LED.duplicate, S.songs ? [0, 127, 80] : [0, 30, 20]);
+  sl.rgb(LED.sceneTop, saw ? [30, 30, 30] : [127, 127, 127]);
+  sl.rgb(LED.sceneBottom, saw ? sawColor : dim(sawColor, 0.25));
+  sl.rgb(LED.options, S.layer ? [127, 0, 127] : [20, 0, 20]);
+}
 function drawSL() {
   if (!sl.connected) return;
+  if (isJg() && S.mode !== 'saw' && !S.songs) { drawJgSL(); drawCommonSL(); return; }
   const saw = S.mode === 'saw';
   const leds = S.fm ? S.fm.state.subarray(168, 209) : new Uint8Array(41);
   const t = S.fm ? S.fm.state[0] : 0, tc = sourceColor(t);
@@ -687,7 +846,15 @@ function renderFmUi() {
 }
 function renderMap() {
   const saw = S.mode === 'saw';
-  const rows = saw ? [
+  const rows = !saw && isJg() ? [
+    ['Knobs 1-8', 'Die 8 Parameter der aktuellen Seite, Namen und Werte stehen in den Displays'],
+    ['Soft-Reihe 1', JG_PAGES.map(p => p[0]).join(' · ') + ' (Parameter-Seiten)'],
+    ['Soft-Reihe 2', JG_ROW2.join(' · ')],
+    ['Pads', '16 Presets der Engine (helle Pads: Super-Saw/8-Bit), Pads ▲▼ = weitere Presets'],
+    ['Fader 1-4 · 5-8', 'Lautstärke Spur 1–4 · Delay-Mix, Delay-Feedback, Reverb-Größe, Master'],
+    ['Buttons unter Fadern', 'Mute Spur 1–4'],
+    ['Track ◀ ▶ · ◀◀ ▶▶', 'Spur 1–4 wählen (Spur 4 = Drums) · Preset zurück/vor'],
+  ] : saw ? [
     ['Knobs 1-8', SAW_KNOBS(S.saw).map(x => x[1]).join(' · ')],
     ['Fader 1-8', SAW_FADERS.map(x => x[1]).join(' · ')],
     ['Soft-Reihe 1', PRESETS.map(x => x[0]).join(' · ') + ' (Presets)'],
