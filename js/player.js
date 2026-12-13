@@ -14,6 +14,7 @@ export class Player extends EventTarget {
     this.pressed = new Set();
     this.running = false;
     this.stats = { hits: 0, misses: 0, wrong: 0 };
+    this.done = new Set();
     this._raf = 0;
   }
 
@@ -35,10 +36,18 @@ export class Player extends EventTarget {
 
   get currentStep() { return this.steps[this.stepIndex] || null; }
 
-  // Noten, die als Nächstes gespielt werden müssen
+  // Noten, die jetzt angeschlagen werden müssen
   get expected() {
     if (this.mode === 'learn') return this.currentStep ? this.currentStep.notes : [];
-    return this.song ? this.song.notes.filter(n => this.hands.includes(n.hand) && n.t <= this.pos && n.t + Math.max(n.dur, 0.25) > this.pos) : [];
+    if (!this.song) return [];
+    return this.song.notes.filter(n => this.hands.includes(n.hand) && !this.done.has(n) && n.t <= this.pos && this.pos < n.t + Math.min(n.dur, 0.5));
+  }
+
+  // Noten, die schon angeschlagen sind und noch gehalten werden sollen
+  get held() {
+    if (!this.song) return [];
+    const exp = new Set(this.expected);
+    return this.song.notes.filter(n => this.hands.includes(n.hand) && !exp.has(n) && n.t < this.pos - 1e-6 && n.t + n.dur > this.pos + 1e-6);
   }
 
   seek(t) {

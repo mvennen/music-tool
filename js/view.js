@@ -41,6 +41,7 @@ export class RollView {
 
     const song = player.song;
     const expected = new Set(player.expected.map(n => n.pitch));
+    const held = new Map(player.held.map(n => [n.pitch, n]));
     if (song) {
       const pos = player.pos, pxPerBeat = rollH / this.lookahead;
       // Taktlinien
@@ -69,6 +70,7 @@ export class RollView {
       if (wrongT && now - wrongT < 400) return col('--wrong');
       if (this.pressed.has(p)) return col('--pressed');
       if (expected.has(p)) { const n = player.expected.find(x => x.pitch === p); return col(n.hand === 'R' ? '--right' : '--left'); }
+      if (held.has(p)) return col(held.get(p).hand === 'R' ? '--right-hold' : '--left-hold');
       return k.black ? '#1a1d2e' : '#fbfbff';
     };
     for (const [p, k] of Object.entries(this.keys)) if (!k.black) {

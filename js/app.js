@@ -92,7 +92,8 @@ addEventListener('keydown', e => {
 const litKeys = new Map();
 let lastMeasure = -1;
 function syncLeds() {
-  const want = new Map(player.expected.map(n => [n.pitch, n.hand === 'R' ? COLORS.right : COLORS.left]));
+  const want = new Map(player.held.map(n => [n.pitch, n.hand === 'R' ? COLORS.rightHold : COLORS.leftHold]));
+  for (const n of player.expected) want.set(n.pitch, n.hand === 'R' ? COLORS.right : COLORS.left);
   for (const [p] of litKeys) if (!want.has(p)) { midi.keyLed(p, 0); litKeys.delete(p); }
   for (const [p, c] of want) if (litKeys.get(p) !== c) { midi.keyLed(p, c); litKeys.set(p, c); }
 }
