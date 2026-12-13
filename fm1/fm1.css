@@ -72,3 +72,7 @@ footer { padding: 6px 28px 24px; color: var(--dim); font-size: 12px; } a { color
 .vtrans { display: flex; flex-wrap: wrap; gap: 5px; }
 @media (max-width: 1000px) { .vsl { grid-template-columns: 1fr; } }
 body.needs-unlock #status { color: #ffd36b; font-weight: 600; }
+.songs-head small { color: var(--dim); font-size: 12px; margin-left: 6px; }
+.songs { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
+.songs button { font-size: 11px; padding: 4px; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--dim); }
+.songs button small { color: #5a6380; margin-right: 4px; } .songs button.used { color: var(--text); border-color: #1f6b4a; } .songs button.on { background: #1f4a37; }

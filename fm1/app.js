@@ -292,7 +292,7 @@ sl.addEventListener('cc', e => {
     case CC.stop: return playing() ? tapButton(BTN.play) : panic();
     case CC.record: return control(0, BTN.rec, down ? 1 : 0);
     case CC.loop: return fmFire('tapTempo');
-    case CC.duplicate: return fmFire('tapTempo');
+    case CC.duplicate: return toggleSongs();
   }
 });
 const playing = () => !!(S.fm && S.fm.state[14]);
@@ -349,6 +349,7 @@ function soft(i, down) {
 sl.addEventListener('pad', e => {
   const { pad, velocity } = e.detail; if (pad < 0) return;
   const down = velocity > 0;
+  if (S.songs) { if (down) (S.shift ? saveSong(pad) : loadSong(pad)).catch(err => sl.notify('FEHLER', err.message)); return; }
   if (S.mode === 'saw') {
     if (down) {
       const notes = chordFor(pad); S.padNotes.set(pad, notes);
@@ -364,6 +365,47 @@ sl.addEventListener('pad', e => {
   if (pad === 7) return panic();
   fm('select', { track: pad - 8, source: 6 }).catch(() => {});
 });
+
+// ---------------- Song-Speicher (16 Plätze, nur am Keyboard bedienbar) ----------------
+// Ein Song = FM-1-Projekt (Spuren, Pattern, Sounds, Tempo) + SAW·CHIP-Sound + Tonart.
+S.songList = [];
+idb.get('songs').then(v => { if (Array.isArray(v)) S.songList = v; renderSongs(); }).catch(() => {});
+function toggleSongs(on = !S.songs) {
+  S.songs = on;
+  if (on) sl.notify('SONGS', 'Pad=laden Shift+Pad=sichern');
+  refreshAll();
+}
+async function saveSong(slot) {
+  const fmData = await fm('export');
+  const name = (S.fm?.workspace?.name || 'SONG').trim() || 'SONG ' + (slot + 1);
+  S.songList[slot] = { name, fm: fmData, saw: { ...S.saw, bpm: undefined }, sawPreset: S.sawPreset, key: S.key, scale: S.scale, mode: S.mode, layer: S.layer, date: Date.now() };
+  await idb.set('songs', S.songList);
+  S.currentSong = slot;
+  sl.notify(`GESPEICHERT ${slot + 1}`, name);
+  say(`Song „${name}“ auf Platz ${slot + 1} gespeichert.`);
+  toggleSongs(false); renderSongs();
+}
+async function loadSong(slot) {
+  const song = S.songList[slot];
+  if (!song) { sl.notify(`PLATZ ${slot + 1} LEER`, 'Shift+Pad = sichern'); return; }
+  panic();
+  await fm('import', { data: song.fm.slice() });
+  Object.assign(S, { key: song.key ?? S.key, scale: song.scale ?? S.scale, sawPreset: song.sawPreset ?? S.sawPreset, layer: !!song.layer });
+  S.saw = { ...SAW_DEFAULT, ...song.saw, bpm: S.saw.bpm };
+  sendSaw();
+  S.currentSong = slot;
+  sl.notify(`GELADEN ${slot + 1}`, song.name);
+  say(`Song „${song.name}“ von Platz ${slot + 1} geladen.`);
+  toggleSongs(false); setMode(song.mode || S.mode);
+}
+function renderSongs() {
+  const host = $('songs'); if (!host) return;
+  host.innerHTML = Array.from({ length: 16 }, (_, i) => {
+    const s = S.songList[i];
+    return `<button data-song="${i}" class="${s ? 'used' : ''} ${S.currentSong === i ? 'on' : ''}" title="Klick = laden, Shift+Klick = speichern"><small>${i + 1}</small>${s ? s.name : '–'}</button>`;
+  }).join('');
+  host.querySelectorAll('button').forEach(b => b.onclick = e => start().then(() => (e.shiftKey ? saveSong : loadSong)(+b.dataset.song)));
+}
 
 function setMode(m) {
   S.mode = m; store.set('mode', m);
@@ -389,7 +431,11 @@ function drawSL() {
   const t = S.fm ? S.fm.state[0] : 0, tc = sourceColor(t);
   const sawColor = S.saw.wave ? [10, 127, 30] : [127, 30, 100];
   // Displays
-  if (saw) {
+  if (S.songs) {
+    const nm = i => S.songList[i]?.name?.slice(0, 9) || '-';
+    for (let i = 0; i < 8; i++) sl.column(i, [`${i + 1} ${nm(i)}`.slice(0, 9), '', `${i + 9} ${nm(i + 8)}`.slice(0, 9), ''], S.currentSong === i || S.currentSong === i + 8 ? [127, 127, 127] : [0, 90, 60]);
+    sl.column(8, ['SONGS', 'Pad = laden', 'Shift+Pad = sichern', 'Duplicate = zurueck'], [0, 127, 80]);
+  } else if (saw) {
     const kn = SAW_KNOBS(S.saw);
     for (let i = 0; i < 8; i++) {
       const [k, name] = kn[i];
@@ -439,7 +485,9 @@ function drawSL() {
   // Pads
   for (let p = 0; p < 16; p++) {
     let c;
-    if (saw) {
+    if (S.songs) {
+      c = S.currentSong === p ? [127, 127, 127] : S.songList[p] ? [0, 110, 60] : [8, 8, 8];
+    } else if (saw) {
       const held = S.padNotes.has(p);
       c = held ? [127, 127, 127] : dim(p >= 8 ? [127, 40, 0] : sawColor, p % 8 === 0 || p % 8 === 7 ? 0.9 : 0.35);
     } else if (S.padBank === 0) {
@@ -456,6 +504,7 @@ function drawSL() {
   sl.rgb(LED.record, leds[BTN.rec] ? [127, 0, 0] : [25, 0, 0]);
   sl.rgb(LED.loop, [60, 40, 0]);
   for (const id of [LED.rewind, LED.forward, LED.trackLeft, LED.trackRight, LED.screenUp, LED.screenDown, LED.clear]) sl.rgb(id, [30, 30, 30]);
+  sl.rgb(LED.duplicate, S.songs ? [0, 127, 80] : [0, 30, 20]);
   sl.rgb(LED.sceneTop, saw ? dim(tc, 0.25) : tc);
   sl.rgb(LED.sceneBottom, saw ? sawColor : dim(sawColor, 0.25));
   sl.rgb(LED.options, S.layer ? [127, 0, 127] : [20, 0, 20]);
@@ -560,7 +609,7 @@ function renderMap() {
     ['Track ◀ ▶ · Screen ▲▼', 'Spur wechseln · weitere Zusatz-Parameter blättern (sonst ALGORITHM)'],
   ];
   rows.push(['Transport', 'Play/Stop = Sequencer · Record = REC · ◀◀ ▶▶ = Projekt · Shift + ◀◀ ▶▶ = Demo-Songs laden · Loop = Tap-Tempo'],
-    ['Scene oben / unten', 'FM-1 / SAW·CHIP steuern'], ['Options', 'Layer (Tastatur spielt beide)'], ['Clear', 'Panic'], ['Grid / Pads ▲▼', 'Pad-Bank (FM-1)']);
+    ['Scene oben / unten', 'FM-1 / SAW·CHIP steuern'], ['Options', 'Layer (Tastatur spielt beide)'], ['Duplicate', 'Song-Speicher: Pad = Song laden, Shift + Pad = Song speichern (16 Plätze)'], ['Clear', 'Panic'], ['Grid / Pads ▲▼', 'Pad-Bank (FM-1)']);
   $('map').innerHTML = rows.map(([a, b]) => `<tr><th>${a}</th><td>${b}</td></tr>`).join('');
 }
 
@@ -598,7 +647,7 @@ function buildVirtual() {
   }
   const shift = el('button', 'vbtn label', trans, 'Shift');
   shift.onpointerdown = () => emit(CC.shift, 127); shift.onpointerup = () => emit(CC.shift, 0);
-  for (const [n, cc, id] of [['Scene ▲', CC.sceneTop, LED.sceneTop], ['Scene ▼', CC.sceneBottom, LED.sceneBottom], ['Options', CC.options, LED.options], ['Clear', CC.clear, LED.clear],
+  for (const [n, cc, id] of [['Scene ▲', CC.sceneTop, LED.sceneTop], ['Scene ▼', CC.sceneBottom, LED.sceneBottom], ['Options', CC.options, LED.options], ['Duplicate', CC.duplicate, LED.duplicate], ['Grid', CC.grid, LED.grid], ['Clear', CC.clear, LED.clear],
     ['Pads ▲', CC.padsUp, LED.padsUp], ['Pads ▼', CC.padsDown, LED.padsDown], ['◀ Track', CC.trackLeft, LED.trackLeft], ['Track ▶', CC.trackRight, LED.trackRight],
     ['◀◀', CC.rewind, LED.rewind], ['▶▶', CC.forward, LED.forward], ['■', CC.stop, LED.stop], ['▶', CC.play, LED.play], ['⟲', CC.loop, LED.loop], ['●', CC.record, LED.record]])
     btn(trans, id, cc, n).classList.add('label');

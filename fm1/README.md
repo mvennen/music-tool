@@ -31,6 +31,7 @@ DX7-Bibliothek) werden im Browser gespeichert (IndexedDB).
 | Play / Stop / Record / Loop | Sequencer, REC, Tap-Tempo | |
 | Options | Layer: Tastatur spielt beide Engines | |
 | Clear | Panic | |
+| Duplicate | Song-Speicher: Pad = Song laden, Shift + Pad = Song speichern (16 Plätze, FM-1-Projekt + SAW·CHIP-Sound + Tonart) | |
 
 Die Tastatur spielt die ausgewählte FM-1-Spur (Kanal wird automatisch umgesetzt) oder SAW·CHIP.
 Arpeggiator und Delay von SAW·CHIP laufen im Tempo des FM-1.
