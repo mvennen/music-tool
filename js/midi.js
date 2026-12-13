@@ -37,6 +37,7 @@ export class Midi extends EventTarget {
     }
     this.inControl = [...this.access.outputs.values()].find(o => /incontrol/i.test(o.name)) || null;
     this.setLightGuide(true);
+    this.setupScreens();
     this.dispatchEvent(new CustomEvent('ports', { detail: this.ports }));
   }
 
@@ -79,6 +80,29 @@ export class Midi extends EventTarget {
   }
 
   clearKeyLeds() { for (let i = 0; i <= 60; i++) this.#send([0x9F, i, 0]); }
+
+  // Bildschirme über den Drehreglern auf "Box"-Layout stellen (8 Spalten mit je 3 Kästen à 2 Zeilen)
+  setupScreens() {
+    if (!this.sysex) return;
+    this.#send([...HDR, 0x01, 0x02, 0xF7]);
+    this._screenCache = {};
+  }
+
+  // Eine Spalte (0 = ganz links, 7 = ganz rechts) mit 3 Kästen beschreiben.
+  // rows: 6 Textzeilen (oben 1-2, Mitte 1-2, unten 1-2), color: Palettenindex, highlight: mittlerer Kasten gefüllt
+  screenColumn(col, rows, color, highlight) {
+    if (!this.sysex) return;
+    const key = JSON.stringify([rows, color, highlight]);
+    this._screenCache ??= {};
+    if (this._screenCache[col] === key) return;
+    this._screenCache[col] = key;
+    const txt = s => [...ascii(s).slice(0, 9)].map(c => c.charCodeAt(0) & 0x7F);
+    const props = [];
+    rows.forEach((r, i) => props.push(col, 0x01, i, ...txt(r || ''), 0));
+    for (let i = 0; i < 3; i++) props.push(col, 0x02, i, color);
+    props.push(col, 0x03, 0, 0, col, 0x03, 1, highlight ? 1 : 0, col, 0x03, 2, 0);
+    this.#send([...HDR, 0x02, ...props, 0xF7]);
+  }
 
   // Zwei Zeilen Text kurz auf dem mittleren Display (je max. 18 Zeichen, nur ASCII)
   notify(line1, line2 = '') {

@@ -59,6 +59,7 @@ export class RollView {
         ctx.globalAlpha = active ? 1 : 0.25;
         ctx.fillStyle = col(n.hand === 'R' ? '--right' : '--left');
         roundRect(ctx, k.x + 1.5, y0 + 1, k.w - 3, Math.max(6, y1 - y0 - 2), 4); ctx.fill();
+        if (n.finger && y1 - y0 > 16) { ctx.fillStyle = '#fff'; ctx.font = '600 12px system-ui'; ctx.textAlign = 'center'; ctx.fillText(n.finger, k.x + k.w / 2, y1 - 6); ctx.textAlign = 'start'; }
         ctx.globalAlpha = 1;
       }
     }

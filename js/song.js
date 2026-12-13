@@ -12,7 +12,7 @@ export function normalizeSong(raw) {
     level: raw.level ?? null,
     bpm: raw.bpm || 90,
     beatsPerMeasure: raw.beatsPerMeasure || 4,
-    notes: (raw.notes || []).map(n => ({ t: +n.t, dur: +n.dur || 1, pitch: +n.pitch, hand: n.hand === 'L' ? 'L' : 'R' }))
+    notes: (raw.notes || []).map(n => ({ t: +n.t, dur: +n.dur || 1, pitch: +n.pitch, hand: n.hand === 'L' ? 'L' : 'R', ...(n.finger ? { finger: +n.finger } : {}) }))
       .sort((a, b) => a.t - b.t || a.pitch - b.pitch),
   };
   return song;
@@ -86,7 +86,8 @@ export function parseMusicXML(text) {
             if (!ties.includes('start')) open.delete(pitch);
             continue;
           }
-          const note = { t, dur, pitch, hand };
+          const fing = q(el, 'notations > technical > fingering');
+          const note = { t, dur, pitch, hand, ...(fing && /^[1-5]$/.test(fing) ? { finger: +fing } : {}) };
           notes.push(note);
           if (ties.includes('start')) open.set(pitch, note);
         }

@@ -2,6 +2,8 @@ import { Midi, COLORS } from './midi.js';
 import { normalizeSong, parseMusicXML, measureOf } from './song.js';
 import { Player } from './player.js';
 import { RollView } from './view.js';
+import { addFingering } from './fingering.js';
+import { noteName } from './song.js';
 
 const $ = id => document.getElementById(id);
 const midi = new Midi();
@@ -11,6 +13,7 @@ player.tempo = +$('tempo').value;
 
 // ---------- Lied laden ----------
 function loadSong(song) {
+  addFingering(song);
   player.load(song);
   $('songTitle').textContent = song.title;
   $('songSub').textContent = [song.titleOriginal, song.composer, song.level ? 'Stufe ' + song.level : ''].filter(Boolean).join(' · ') || ' ';
@@ -106,9 +109,30 @@ function update() {
   $('pos').textContent = `Takt ${m}`;
   $('stats').textContent = statsText();
   $('play').textContent = player.running ? 'Stopp' : 'Start';
+  syncHandScreens();
   if (m !== lastMeasure) { lastMeasure = m; midi.notify(player.song.title, `Takt ${m}`); }
 }
 player.addEventListener('change', update);
+
+// Display ganz links: linke Hand, ganz rechts: rechte Hand
+function handInfo(hand) {
+  const now = player.expected.filter(n => n.hand === hand).sort((a, b) => a.pitch - b.pitch);
+  if (now.length) return { label: 'jetzt', notes: now, active: true };
+  const held = player.held.filter(n => n.hand === hand).sort((a, b) => a.pitch - b.pitch);
+  if (held.length) return { label: 'halten', notes: held, active: false };
+  const next = player.song.notes.filter(n => n.hand === hand && n.t > player.pos + 1e-6);
+  const t = next.length ? next[0].t : null;
+  return { label: t === null ? 'Ende' : 'gleich', notes: t === null ? [] : next.filter(n => n.t === t), active: false };
+}
+function syncHandScreens() {
+  for (const [hand, col, title, color] of [['L', 0, 'Links', COLORS.left], ['R', 7, 'Rechts', COLORS.right]]) {
+    if (!player.hands.includes(hand)) { midi.screenColumn(col, [title, 'pausiert', '', '', '', ''], 0, false); continue; }
+    const info = handInfo(hand);
+    const fingers = info.notes.map(n => n.finger || '?').join('+');
+    const names = info.notes.map(n => noteName(n.pitch));
+    midi.screenColumn(col, [title, info.label, 'Finger', fingers, names.slice(0, 2).join(' '), names.slice(2, 4).join(' ')], color, info.active);
+  }
+}
 
 addEventListener('pagehide', () => { midi.clearKeyLeds(); midi.setLightGuide(false); });
 
