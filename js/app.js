@@ -109,6 +109,8 @@ function update() {
 }
 player.addEventListener('change', update);
 
+addEventListener('pagehide', () => { midi.clearKeyLeds(); midi.setLightGuide(false); });
+
 (function loop() { view.draw(player); requestAnimationFrame(loop); })();
 
 // ---------- Fortschritt (vorerst nur in diesem Browser) ----------

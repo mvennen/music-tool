@@ -36,6 +36,7 @@ export class Midi extends EventTarget {
       input.onmidimessage = e => this.#onMessage(e.data, input.name);
     }
     this.inControl = [...this.access.outputs.values()].find(o => /incontrol/i.test(o.name)) || null;
+    this.setLightGuide(true);
     this.dispatchEvent(new CustomEvent('ports', { detail: this.ports }));
   }
 
@@ -62,6 +63,12 @@ export class Midi extends EventTarget {
   #send(bytes) {
     if (!this.inControl) return;
     try { this.inControl.send(bytes); } catch (e) { console.warn('MIDI senden fehlgeschlagen', e); }
+  }
+
+  // Tasten-LEDs freischalten: ohne diesen Befehl ignoriert das Keyboard die LED-Noten
+  // (Befehl 0x05, gefunden im Quelltext von DrivenByMoss/SLMkIIILightGuide)
+  setLightGuide(on) {
+    if (this.sysex) this.#send([...HDR, 0x05, on ? 1 : 0, 0xF7]);
   }
 
   // Tasten-LED: index 0-60 = Taste von links. color = Index aus Novations Farbpalette, 0 = aus
