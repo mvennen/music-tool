@@ -1,13 +1,13 @@
 # FM-1 + SAW·CHIP am Novation SL MkIII
 
-Die Seite `fm1/` lässt die **originale Klang-Engine des M-VAVE FM-1** im Browser laufen
+Diese Seite lässt die **originale Klang-Engine des M-VAVE FM-1** im Browser laufen
 (offizielle Open-Source-Firmware *FM1 Open V14*, nach WebAssembly kompiliert) und ergänzt
 **SAW·CHIP**, einen eigenen Synth mit 7-fach-Supersaw, NES-artigem 8-Bit-Puls, Bitcrusher,
 Arpeggiator und Akkord-Pads. Alles wird vom SL MkIII im InControl-Modus gesteuert.
 Es braucht nur Chrome, sonst keine Software.
 
 ## Benutzen
-1. `fm1/index.html` in Chrome öffnen (GitHub Pages oder `python3 -m http.server` im Repo-Ordner).
+1. `index.html` in Chrome öffnen (GitHub Pages oder `python3 -m http.server` im Ordner).
 2. Die Seite startet von selbst und verbindet das SL MkIII (beim ersten Mal fragt Chrome nach MIDI-Zugriff). Chrome gibt den Ton erst nach einer ersten Eingabe frei: einmal eine Taste am Laptop drücken. Am SL MkIII die Taste **InControl** einschalten. Danach geht alles am Keyboard; das mittlere Display zeigt Spur, Seite und Projekt.
 3. Einen Schnellstart wählen: *8-Bit-Demo*, *Supersaw spielen* oder *8-Bit-Arp + FM-1-Groove*.
 
@@ -32,6 +32,8 @@ Bei den Community-Firmwares steuert das SL MkIII das FM-1-Panel: Knobs, Buttons,
 Die SL-Displays zeigen bei allen Firmwares, was die Knobs 1–4 gerade regeln (Name, Wert, Balken), und im Mitteldisplay Engine und Seite.
 Dafür sind die Community-Firmwares mit einem kleinen Zusatz-Export neu gebaut (siehe `firmwares/sl-patch/`).
 Felucca speichert seine Projekte im Browser.
+Knobs 5–8 regeln bei den Community-Firmwares die nächste Seite derselben Familie (z. B. ENV DEST neben ENV), so hat man 8 Parameter auf einmal.
+X0X und LCD-4 spielen über die ganze Tastatur mit Anschlag: die Noten gehen an die gewählte Spur (Drums nach General MIDI, C1 = Bassdrum).
 
 ## Belegung
 | SL MkIII | FM-1-Modus (Scene ▲) | SAW·CHIP-Modus (Scene ▼) |
@@ -47,17 +49,21 @@ Felucca speichert seine Projekte im Browser.
 | Screen ▲▼ | weitere Zusatz-Parameter blättern (sonst ALGORITHM) | – |
 | ◀◀ ▶▶ | Projekt zurück/vor; mit Shift: 16 Demo-Songs laden | dito |
 | Play / Stop / Record / Loop | Sequencer, REC, Tap-Tempo | |
+| Shift + Record | WAV-Aufnahme starten/stoppen (Datei wird heruntergeladen und unter „Aufnahmen“ gelistet) | dito |
+| Shift + Loop | MIDI-Clock an alle anderen MIDI-Ausgänge (z. B. DIN-Out des SL) an/aus | dito |
+| Shift halten | Hilfe: die Displays zeigen, was Shift + Taste macht | dito |
+| Grid | Pad-Bank wechseln; bei Jangada: Pads = 16 Steps (Pad schaltet den Step mit der zuletzt gespielten Note) | |
 | Options | Layer: Tastatur spielt beide Engines | |
 | Clear | Panic | |
-| Duplicate | Song-Speicher: Pad = Song laden, Shift + Pad = Song speichern (16 Plätze, FM-1-Projekt + SAW·CHIP-Sound + Tonart) | |
+| Duplicate | Song-Speicher: Pad = Song laden, Shift + Pad = Song speichern (16 Plätze, bei jeder Firmware das ganze Projekt + SAW·CHIP-Sound + Tonart; ein Song lädt seine Firmware mit) | |
 
 Die Tastatur spielt die ausgewählte FM-1-Spur (Kanal wird automatisch umgesetzt) oder SAW·CHIP.
 Arpeggiator und Delay von SAW·CHIP laufen im Tempo des FM-1.
 
 ## Bauen
-`fm1/fm1.wasm` ist fertig gebaut eingecheckt. Neu bauen (Linux/macOS, WASI SDK 27):
+`fm1.wasm` ist fertig gebaut eingecheckt. Neu bauen (Linux/macOS, WASI SDK 27):
 ```
-WASI_SDK=/pfad/zu/wasi-sdk-27.0 ./fm1/build.sh
+WASI_SDK=/pfad/zu/wasi-sdk-27.0 ./build.sh
 ```
 
 ## Lizenz

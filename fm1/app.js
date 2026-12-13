@@ -98,10 +98,14 @@ async function startAudio() {
   await ctx.audioWorklet.addModule('fm1-worklet.js');
   await ctx.audioWorklet.addModule('alt-worklet.js');
   await ctx.audioWorklet.addModule('supersaw-worklet.js');
+  await ctx.audioWorklet.addModule('rec-worklet.js');
   const master = fx.master = ctx.createGain(); master.gain.value = 0.9;
   const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -6; comp.ratio.value = 4;
   fx.analyser = ctx.createAnalyser(); fx.analyser.fftSize = 1024;
   master.connect(comp).connect(fx.analyser).connect(ctx.destination);
+  fx.rec = new AudioWorkletNode(ctx, 'musiktool-rec', { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 2, channelCountMode: 'explicit' });
+  fx.analyser.connect(fx.rec);
+  fx.rec.port.onmessage = e => { if (S.rec) { S.rec.l.push(...e.data.l); S.rec.r.push(...e.data.r); } };
 
   const ready = loadFirmware(S.firmware);
 
@@ -239,6 +243,12 @@ function jgSoft(i, down) {
 }
 function jgPad(p, down) {
   const st = S.jg.state; if (!st || !down) return;
+  if (S.jg.steps) { // Step-Modus: Pad = Step an/aus mit der zuletzt gespielten Note
+    const on = !st.steps?.[p], note = S.lastNote ?? (st.tracks[st.sel].drum ? 36 : 60);
+    jg([['st_step_set', st.sel, p, note, on ? 1 : 0]]);
+    if (st.steps) st.steps[p] = on ? 1 : 0;
+    sl.notify(`STEP ${p + 1}`, on ? NOTE_NAMES[note % 12] + (Math.floor(note / 12) - 1) : 'aus'); return refreshSL();
+  }
   const tr = st.tracks[st.sel], presets = S.jg.engines[tr.engine]?.presets || [];
   const idx = S.jg.presetBank * 16 + p;
   if (idx >= presets.length) return;
@@ -266,7 +276,10 @@ function drawJgSL() {
     } else { sl.rgb(LED.fader + t, [30, 30, 50]); sl.rgb(LED.soft + 16 + t, OFF); }
   }
   const presets = eng?.presets || [];
-  for (let p = 0; p < 16; p++) {
+  if (S.jg.steps) {
+    const play = st.playing ? st.tracks[st.sel].step % 16 : -1;
+    for (let p = 0; p < 16; p++) sl.rgb(LED.pad + p, p === play ? [127, 127, 127] : st.steps?.[p] ? col : dim(col, p % 4 === 0 ? 0.15 : 0.05));
+  } else for (let p = 0; p < 16; p++) {
     const idx = S.jg.presetBank * 16 + p;
     sl.rgb(LED.pad + p, idx >= presets.length ? OFF : idx === tr.preset ? [127, 127, 127] : dim(col, /SUPER|8BIT|PULSE|CHIP|ARP/.test(presets[idx]) ? 0.9 : 0.3));
   }
@@ -435,6 +448,7 @@ function loadPreset(i) {
 const fmChannel = () => { if (isJg()) return S.jg.state?.sel ?? 0; const t = S.fm ? S.fm.state[0] : 0; return t === 7 ? 9 : t; };
 function targets() { return S.layer ? ['fm1', 'saw'] : [S.mode]; }
 function noteOn(note, vel, from = 'keys') {
+  if (from === 'keys') S.lastNote = note;
   const tg = targets();
   S.held.set(note + ':' + from, tg);
   S.sustained.delete(note);
@@ -495,7 +509,7 @@ const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'I+'];
 const rel = v => (v < 64 ? v : v - 128);
 sl.addEventListener('cc', e => {
   const { cc, value } = e.detail, down = value > 0;
-  if (cc === CC.shift) { S.shift = down; return; }
+  if (cc === CC.shift) { S.shift = down; return refreshSL(); }
   if (cc >= CC.knob && cc < CC.knob + 8) return knob(cc - CC.knob, rel(value));
   if (cc >= CC.fader && cc < CC.fader + 8) return fader(cc - CC.fader, value);
   if (cc >= CC.soft && cc < CC.soft + 24) return soft(cc - CC.soft, down);
@@ -509,6 +523,7 @@ sl.addEventListener('cc', e => {
       if (isJg()) { const n = jgEngine()?.presets.length || 16; S.jg.presetBank = Math.max(0, Math.min(Math.ceil(n / 16) - 1, S.jg.presetBank + (cc === CC.padsUp ? -1 : 1))); sl.notify('PRESETS', `Bank ${S.jg.presetBank + 1}`); return refreshSL(); }
       // fallthrough
     case CC.grid:
+      if (isJg() && S.mode !== 'saw') { S.jg.steps = !S.jg.steps; sl.notify('PADS', S.jg.steps ? 'STEPS: Pad = an/aus' : 'PRESETS'); return refreshSL(); }
       S.padBank = cc === CC.padsUp ? 0 : cc === CC.padsDown ? 1 : 1 - S.padBank;
       sl.notify('PADS', S.padBank ? 'OP1-6 / Spuren 1-8' : 'Noten / Schritte'); return refreshAll();
     case CC.trackLeft: case CC.trackRight: {
@@ -532,8 +547,8 @@ sl.addEventListener('cc', e => {
     }
     case CC.play: return down && !playing() && tapButton(BTN.play);
     case CC.stop: return playing() ? tapButton(BTN.play) : panic();
-    case CC.record: return control(0, BTN.rec, down ? 1 : 0);
-    case CC.loop: return fmFire('tapTempo');
+    case CC.record: if (S.shift) return down && toggleRecording(); return control(0, BTN.rec, down ? 1 : 0);
+    case CC.loop: if (S.shift) return toggleClock(); return fmFire('tapTempo');
     case CC.duplicate: return toggleSongs();
   }
 });
@@ -614,9 +629,66 @@ sl.addEventListener('pad', e => {
   fm('select', { track: pad - 8, source: 6 }).catch(() => {});
 });
 
+// ---------------- Aufnahme als WAV (Shift + Record) ----------------
+S.recordings = [];
+function toggleRecording() {
+  if (!fx.rec) return;
+  if (!S.rec) { S.rec = { l: [], r: [], t0: Date.now() }; fx.rec.port.postMessage({ on: true }); sl.notify('AUFNAHME', 'laeuft: Shift+Rec = Stopp'); say('Aufnahme läuft.'); return refreshSL(); }
+  fx.rec.port.postMessage({ on: false });
+  setTimeout(() => {
+    const rec = S.rec; S.rec = null;
+    const n = rec.l.reduce((a, b) => a + b.length, 0);
+    if (!n) return refreshSL();
+    const buf = new DataView(new ArrayBuffer(44 + n * 4)), w = (o, t) => [...t].forEach((c, i) => buf.setUint8(o + i, c.charCodeAt(0)));
+    w(0, 'RIFF'); buf.setUint32(4, 36 + n * 4, true); w(8, 'WAVEfmt '); buf.setUint32(16, 16, true); buf.setUint16(20, 1, true);
+    buf.setUint16(22, 2, true); buf.setUint32(24, ctx.sampleRate, true); buf.setUint32(28, ctx.sampleRate * 4, true); buf.setUint16(32, 4, true);
+    buf.setUint16(34, 16, true); w(36, 'data'); buf.setUint32(40, n * 4, true);
+    let o = 44; const s16 = v => Math.max(-32768, Math.min(32767, Math.round(v * 32767)));
+    rec.l.forEach((L, k) => { const R = rec.r[k]; for (let i = 0; i < L.length; i++) { buf.setInt16(o, s16(L[i]), true); buf.setInt16(o + 2, s16(R[i]), true); o += 4; } });
+    const d = new Date(rec.t0), name = `fm1-${d.toISOString().slice(0, 19).replace(/[T:]/g, '-')}.wav`;
+    const url = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+    S.recordings.unshift({ name, url, secs: Math.round(n / ctx.sampleRate) });
+    const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    sl.notify('GESPEICHERT', `${Math.round(n / ctx.sampleRate)} s WAV`); say(`Aufnahme gespeichert: ${name}`);
+    renderRecordings(); refreshSL();
+  }, 150);
+}
+function renderRecordings() {
+  const host = $('recordings'); if (!host) return;
+  host.innerHTML = S.recordings.map(r => `<a href="${r.url}" download="${r.name}">⬇ ${r.name} (${r.secs} s)</a>`).join('') || '<small>Noch keine Aufnahme. Shift + ● am Keyboard startet und stoppt.</small>';
+}
+
+// ---------------- MIDI-Clock an andere Geräte (Shift + Loop) ----------------
+function currentBpm() {
+  if (S.mode === 'saw') return S.saw.bpm || 120;
+  if (isJg()) return S.jg.state?.globals?.[0]?.v || 120;
+  if (!isAlt() && S.fm) return (S.fm.state[18] | (S.fm.state[19] << 8)) || 120;
+  return S.clockBpm || 120;
+}
+function clockOutputs() { return sl.access ? [...sl.access.outputs.values()].filter(o => o.state === 'connected' && !/incontrol|daw/i.test(o.name)) : []; }
+function toggleClock() {
+  S.clock = !S.clock;
+  const outs = clockOutputs();
+  if (S.clock) {
+    outs.forEach(o => o.send([0xFA]));
+    let next = performance.now();
+    const tick = () => {
+      if (!S.clock) return;
+      const now = performance.now(), step = 60000 / currentBpm() / 24;
+      while (next < now + 50) { clockOutputs().forEach(o => o.send([0xF8], next)); next += step; }
+      S.clockTimer = setTimeout(tick, 20);
+    };
+    tick();
+  } else { clearTimeout(S.clockTimer); outs.forEach(o => o.send([0xFC])); }
+  sl.notify('MIDI-CLOCK', S.clock ? `an (${outs.length} Ausgaenge)` : 'aus');
+  say(S.clock ? `MIDI-Clock läuft an: ${outs.map(o => o.name).join(', ') || 'keinen Ausgang'}.` : 'MIDI-Clock aus.');
+  refreshSL();
+}
+
 // ---------------- Song-Speicher (16 Plätze, nur am Keyboard bedienbar) ----------------
 // Ein Song = FM-1-Projekt (Spuren, Pattern, Sounds, Tempo) + SAW·CHIP-Sound + Tonart.
 S.songList = [];
+renderRecordings?.();
 idb.get('songs').then(v => { if (Array.isArray(v)) S.songList = v; renderSongs(); }).catch(() => {});
 function toggleSongs(on = !S.songs) {
   S.songs = on;
@@ -702,6 +774,21 @@ function drawCommonSL() {
 }
 function drawSL() {
   if (!sl.connected) return;
+  drawSLMain();
+  if (S.shift && !S.songs) { // Shift gehalten: was Shift + Taste macht
+    const H = [
+      ['SHIFT +', 'Scene ^', 'naechste FW', ''], ['SHIFT +', 'Record', 'WAV-Aufnahme', S.rec ? 'LAEUFT' : ''],
+      ['SHIFT +', 'Loop', 'MIDI-Clock', S.clock ? 'AN' : 'aus'], ['SHIFT +', '<< >>', 'Demo laden', '(FM1 OPEN)'],
+      ['DUPLICATE', 'Songs', 'Pad = laden', 'Shift+Pad=sich.'], ['GRID', isJg() ? 'Pads: Steps' : 'Pad-Bank', isJg() ? 'Pad = Step' : '', ''],
+      ['SHIFT +', 'Fader-Btn', 'Solo', ''], ['SHIFT +', 'Knob 8', 'Master', ''],
+    ];
+    H.forEach((t, i) => sl.column(i, t, [127, 110, 0]));
+    sl.column(8, ['SHIFT-HILFE', 'Options = Layer', 'Clear = Panik', 'Scene v = SAW-CHIP'], [127, 110, 0]);
+  }
+  if (S.rec) sl.rgb(LED.record, [127, 0, 0]);
+  if (S.clock) sl.rgb(LED.loop, [127, 90, 0]);
+}
+function drawSLMain() {
   if (isJg() && S.mode !== 'saw' && !S.songs) { drawJgSL(); drawCommonSL(); return; }
   const saw = S.mode === 'saw';
   const leds = S.fm ? S.fm.state.subarray(168, 209) : new Uint8Array(41);
@@ -723,7 +810,7 @@ function drawSL() {
     const knobs = S.fm?.screen?.knobs || [];
     for (let i = 0; i < 4; i++) {
       const [label = '', value = '', ratio] = knobs[i] || [];
-      sl.column(i, [label || (S.fm?.alt && S.altLabels ? '' : `K${i + 1}`), value, FM_SOFT[i][0], FM_SOFT[i + 8][0]], tc, ratio >= 0 ? Math.round(ratio * 127 / 1000) : numericValue(value));
+      sl.column(i, [label || `K${i + 1}`, value, FM_SOFT[i][0], FM_SOFT[i + 8][0]], tc, ratio >= 0 ? Math.round(ratio * 127 / 1000) : numericValue(value));
     }
     const ws = S.fm?.workspace;
     const extra = S.fm?.alt ? [['SELECT', '< >'], ['ALGO', '< >'], ['PRESETS', '< >'], ['MASTER', String(Math.round(S.master / 10.23))]] : [['SPUR', `${t + 1} ${SOURCES[S.fm?.state[8 + t * 20]] || ''}`], ['ALGO', '<  >'], ['PRESET', ws?.name || ''], ['MASTER', String(Math.round(S.master / 10.23))]];
