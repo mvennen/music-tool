@@ -8,7 +8,7 @@ Es braucht nur Chrome, sonst keine Software.
 
 ## Benutzen
 1. `fm1/index.html` in Chrome öffnen (GitHub Pages oder `python3 -m http.server` im Repo-Ordner).
-2. **Start** klicken und den MIDI-Zugriff erlauben. Am SL MkIII die Taste **InControl** einschalten.
+2. Die Seite startet von selbst und verbindet das SL MkIII (beim ersten Mal fragt Chrome nach MIDI-Zugriff). Chrome gibt den Ton erst nach einer ersten Eingabe frei: einmal eine Taste am Laptop drücken. Am SL MkIII die Taste **InControl** einschalten. Danach geht alles am Keyboard; das mittlere Display zeigt Spur, Seite und Projekt.
 3. Einen Schnellstart wählen: *8-Bit-Demo*, *Supersaw spielen* oder *8-Bit-Arp + FM-1-Groove*.
 
 Die Seite zeigt ein virtuelles SL MkIII, das live spiegelt, was auf Displays und LEDs steht.
@@ -19,15 +19,15 @@ DX7-Bibliothek) werden im Browser gespeichert (IndexedDB).
 | SL MkIII | FM-1-Modus (Scene ▲) | SAW·CHIP-Modus (Scene ▼) |
 |---|---|---|
 | Knobs 1–4 | K1–K4 des FM-1 (Funktion steht im Display) | Detune/Duty, Mix/Crush, Cutoff, Reso |
-| Knobs 5–8 | SELECT, ALGORITHM, PRESETS, MASTER | Attack, Release, Filter-Env, Arp-Rate |
+| Knobs 5–8 | Zusatz-Parameter der aktuellen FM-1-Seite (z. B. ALGORITHM, FEEDBACK, VOICE MODE, LFO WAVE), sonst SELECT, ALGORITHM, PRESETS, MASTER; Shift + Knob 8 = Master | Attack, Release, Filter-Env, Arp-Rate |
 | Fader 1–8 | Lautstärke Spur 1–8 | Volume, Sub, Decay, Sustain, Glide, Vibrato, Delay, Reverb |
 | Buttons unter Fadern | Mute (Shift: Solo) Spur 1–8 | – |
 | Soft-Reihe 1 | HOME FX SEL ENV LFO EDIT GLO SAVE | 8 Presets |
 | Soft-Reihe 2 | ARP SEQ OCT− OCT+ MONO POLY PITCH GLOBAL | Welle, Mono, Arp, Arp-Oktaven, Arp-Modus, Tonart −/+, Dur/Moll |
 | Pads | Bank A: 16 Schritte/Noten · Bank B: OP1–6, Tap, Panic, Spur 1–8 | Akkorde der Tonart (oben Dreiklänge, unten Vierklänge mit Bass) |
 | Track ◀ ▶ | Spur wählen | Tonart |
-| Screen ▲▼ | ALGORITHM | – |
-| ◀◀ ▶▶ | Projekt zurück/vor | Projekt zurück/vor |
+| Screen ▲▼ | weitere Zusatz-Parameter blättern (sonst ALGORITHM) | – |
+| ◀◀ ▶▶ | Projekt zurück/vor; mit Shift: 16 Demo-Songs laden | dito |
 | Play / Stop / Record / Loop | Sequencer, REC, Tap-Tempo | |
 | Options | Layer: Tastatur spielt beide Engines | |
 | Clear | Panic | |

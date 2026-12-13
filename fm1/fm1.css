@@ -71,3 +71,4 @@ footer { padding: 6px 28px 24px; color: var(--dim); font-size: 12px; } a { color
 .vsoft.small { grid-template-columns: repeat(8, 1fr); }
 .vtrans { display: flex; flex-wrap: wrap; gap: 5px; }
 @media (max-width: 1000px) { .vsl { grid-template-columns: 1fr; } }
+body.needs-unlock #status { color: #ffd36b; font-weight: 600; }

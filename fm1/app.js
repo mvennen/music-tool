@@ -53,6 +53,7 @@ const store = {
   set(k, v) { try { localStorage.setItem('musiktool:v1:fm1:' + k, JSON.stringify(v)); } catch {} },
 };
 const S = {
+  extraOffset: 0,
   mode: store.get('mode', 'fm1'),     // welche Engine die Regler steuern: 'fm1' | 'saw'
   layer: store.get('layer', false),   // Tastatur spielt beide Engines
   padBank: 0,                         // FM-1: 0 = Schritte/Noten, 1 = OP/Spuren
@@ -123,8 +124,7 @@ async function startAudio() {
   sawNode.connect(fx.dry).connect(master); sawNode.connect(fx.delaySend); sawNode.connect(fx.revSend);
   audioReady = true;
   sendSaw();
-  await ready;
-  say('Bereit. Viel Spaß!');
+  ready.then(() => say('Bereit. Viel Spaß!'));
   requestAnimationFrame(drawMeter);
 }
 function impulse(ctx, secs) {
@@ -229,6 +229,7 @@ function panic() {
   sl.notify('PANIC', 'Alle Noten aus');
 }
 sl.addEventListener('keys', e => {
+  unlockAudio();
   const d = e.detail.data, st = d[0] & 0xF0;
   if (st === 0x90 && d[2] > 0) return noteOn(d[1], d[2]);
   if (st === 0x80 || (st === 0x90 && d[2] === 0)) return noteOff(d[1]);
@@ -273,8 +274,20 @@ sl.addEventListener('cc', e => {
       if (S.mode === 'saw') { S.key = (S.key + d + 12) % 12; store.set('key', S.key); sl.notify('TONART', NOTE_NAMES[S.key] + ' ' + SCALES[S.scale][0]); return refreshAll(); }
       return control(2, ENC.select, d);
     }
-    case CC.screenUp: case CC.screenDown: return control(2, ENC.algorithm, cc === CC.screenUp ? -1 : 1);
-    case CC.rewind: case CC.forward: return control(2, ENC.presets, cc === CC.rewind ? -1 : 1);
+    case CC.screenUp: case CC.screenDown: {
+      const n = allExtras().length;
+      if (n > 4) { S.extraOffset = (S.extraOffset + (cc === CC.screenUp ? -4 : 4) + n) % n; S.extraOffset -= S.extraOffset % 4; return refreshSL(); }
+      return control(2, ENC.algorithm, cc === CC.screenUp ? -1 : 1);
+    }
+    case CC.rewind: case CC.forward: {
+      const d = cc === CC.rewind ? -1 : 1;
+      if (S.shift) { // Shift + ◀◀/▶▶: Demo-Projekte durchblättern und laden
+        const n = $('factory').options.length || 16;
+        S.demo = ((S.demo ?? -1) + d + n) % n;
+        return loadFactory(S.demo).then(() => sl.notify('DEMO ' + (S.demo + 1), $('factory').options[S.demo]?.text || ''));
+      }
+      return control(2, ENC.presets, d);
+    }
     case CC.play: return down && !playing() && tapButton(BTN.play);
     case CC.stop: return playing() ? tapButton(BTN.play) : panic();
     case CC.record: return control(0, BTN.rec, down ? 1 : 0);
@@ -289,11 +302,22 @@ function knob(i, d) {
     return setSaw(k, Math.max(0, Math.min(1, S.saw[k] + d / (S.shift ? 400 : 100))));
   }
   if (i < 4) return control(2, ENC.k1 + i, d);
+  if (i === 7 && S.shift) { S.master = Math.max(0, Math.min(1023, S.master + d * 12)); control(3, 0, S.master); return refreshSL(); }
+  const ex = pageExtras()[i - 4];
+  if (ex) return fm('lcd', { context: S.fm.screen.context, action: ex.action, index: ex.index, owner: ex.owner, delta: d }).catch(() => {});
   if (i === 4) return control(2, ENC.select, d);
   if (i === 5) return control(2, ENC.algorithm, d);
   if (i === 6) return control(2, ENC.presets, d);
   S.master = Math.max(0, Math.min(1023, S.master + d * 12)); control(3, 0, S.master); refreshSL();
 }
+// Zusatz-Parameter der aktuellen FM-1-Seite (z. B. ALGORITHM, FEEDBACK, VOICE MODE auf der LFO-Seite)
+function pageExtras() {
+  const list = (S.fm?.screen?.targets || []).filter(t => t.label && t.label !== 'BPM' && !/^T\d /.test(t.label));
+  if (S.extraOffset >= list.length) S.extraOffset = 0;
+  return list.slice(S.extraOffset, S.extraOffset + 4);
+}
+function allExtras() { return (S.fm?.screen?.targets || []).filter(t => t.label && t.label !== 'BPM' && !/^T\d /.test(t.label)); }
+const PAGE_NAMES = { 0: 'HOME', 1: 'SEQ', 2: 'SELECT', 3: 'ENVELOPE', 4: 'LFO', 6: 'GLOBAL', 8: 'SAVE', 10: 'FX', 15: 'EDIT', 16: 'PRESETS' };
 function fader(i, v) {
   if (S.mode === 'saw') return setSaw(SAW_FADERS[i][0], v / 127);
   bridge('sl_track_volume', i, v);
@@ -380,9 +404,16 @@ function drawSL() {
     }
     const ws = S.fm?.workspace;
     const extra = [['SPUR', `${t + 1} ${SOURCES[S.fm?.state[8 + t * 20]] || ''}`], ['ALGO', '<  >'], ['PRESET', ws?.name || ''], ['MASTER', String(Math.round(S.master / 10.23))]];
-    for (let i = 4; i < 8; i++) sl.column(i, [extra[i - 4][0], extra[i - 4][1], FM_SOFT[i][0], FM_SOFT[i + 8][0]], i === 4 ? tc : [60, 60, 60], i === 7 ? Math.round(S.master / 8.06) : null);
+    const ex = pageExtras();
+    for (let i = 4; i < 8; i++) {
+      const e = ex[i - 4];
+      if (e) sl.column(i, [e.label, e.value, FM_SOFT[i][0], FM_SOFT[i + 8][0]], [127, 127, 127], numericValue(e.value));
+      else sl.column(i, [extra[i - 4][0], extra[i - 4][1], FM_SOFT[i][0], FM_SOFT[i + 8][0]], i === 4 ? tc : [60, 60, 60], i === 7 ? Math.round(S.master / 8.06) : null);
+    }
     const tempo = S.fm ? S.fm.state[18] | (S.fm.state[19] << 8) : 120;
-    sl.column(8, [`FM-1 SPUR ${t + 1}`, SOURCES[S.fm?.state[8 + t * 20]] || '', ws?.name || '', `${playing() ? 'PLAY ' : ''}${tempo} BPM${S.layer ? ' L' : ''}`], tc);
+    const page = PAGE_NAMES[S.fm?.state[1]] || 'SEITE ' + (S.fm?.state[1] ?? '');
+    const more = allExtras().length > 4 ? ` ${Math.floor(S.extraOffset / 4) + 1}/${Math.ceil(allExtras().length / 4)}` : '';
+    sl.column(8, [`T${t + 1} ${SOURCES[S.fm?.state[8 + t * 20]] || ''} ${page}${more}`, ws?.name || '', `${S.padBank ? 'PADS: OP/SPUR' : 'PADS: STEPS'}${S.layer ? ' +LAYER' : ''}`, `${playing() ? 'PLAY ' : ''}${tempo} BPM`], tc);
   }
   // Soft-Buttons 1-16
   for (let i = 0; i < 16; i++) {
@@ -521,14 +552,14 @@ function renderMap() {
     ['Track ◀ ▶', 'Tonart wechseln'],
   ] : [
     ['Knobs 1-4', 'K1–K4 (wie die vier FM-1-Regler, Funktion steht im Display)'],
-    ['Knobs 5-8', 'SELECT (Spur) · ALGORITHM · PRESETS · MASTER'],
+    ['Knobs 5-8', 'Zusatz-Parameter der aktuellen Seite (z. B. ALGORITHM · FEEDBACK · VOICE MODE · LFO WAVE), sonst SELECT · ALGORITHM · PRESETS · MASTER. Shift + Knob 8 = Master'],
     ['Fader 1-8', 'Lautstärke Spur 1–8 (Buttons darunter: Mute, mit Shift: Solo)'],
     ['Soft-Reihe 1', FM_SOFT.slice(0, 8).map(x => x[0]).join(' · ')],
     ['Soft-Reihe 2', FM_SOFT.slice(8).map(x => x[0]).join(' · ')],
     ['Pads', S.padBank ? 'oben OP1–OP6 · TAP · PANIC, unten Spur 1–8 wählen' : '16 Schritte / Noten (weiße FM-1-Tasten)'],
-    ['Track ◀ ▶ · Screen ▲▼', 'Spur wechseln · ALGORITHM'],
+    ['Track ◀ ▶ · Screen ▲▼', 'Spur wechseln · weitere Zusatz-Parameter blättern (sonst ALGORITHM)'],
   ];
-  rows.push(['Transport', 'Play/Stop = Sequencer · Record = REC · ◀◀ ▶▶ = Projekt · Loop = Tap-Tempo'],
+  rows.push(['Transport', 'Play/Stop = Sequencer · Record = REC · ◀◀ ▶▶ = Projekt · Shift + ◀◀ ▶▶ = Demo-Songs laden · Loop = Tap-Tempo'],
     ['Scene oben / unten', 'FM-1 / SAW·CHIP steuern'], ['Options', 'Layer (Tastatur spielt beide)'], ['Clear', 'Panic'], ['Grid / Pads ▲▼', 'Pad-Bank (FM-1)']);
   $('map').innerHTML = rows.map(([a, b]) => `<tr><th>${a}</th><td>${b}</td></tr>`).join('');
 }
@@ -616,13 +647,26 @@ function start() {
     await startAudio();
     try { await sl.connect(); } catch (e) { $('midi-status').textContent = e.message; }
     document.body.classList.add('running');
-    const names = await fm('factories');
-    $('factory').innerHTML = names.map((n, i) => `<option value="${i}">${n}</option>`).join('');
-    $('factory').value = String(names.indexOf('CHIP PARADE'));
     refreshAll();
+    fm('factories').then(names => {
+      $('factory').innerHTML = names.map((n, i) => `<option value="${i}">${n}</option>`).join('');
+      $('factory').value = String(names.indexOf('CHIP PARADE'));
+    });
   })().catch(e => { starting = null; say('Fehler: ' + e.message); throw e; });
-  return starting.then(() => ctx.state !== 'running' && ctx.resume());
+  return starting.then(() => { if (ctx.state !== 'running') return ctx.resume(); });
 }
+// Automatisch starten: MIDI geht ohne Klick (Erlaubnis bleibt gespeichert). Den Ton erlaubt Chrome erst
+// nach einer ersten Eingabe auf der Seite – dann reicht ein beliebiger Tastendruck oder Klick.
+function unlockAudio() { if (ctx && ctx.state !== 'running') ctx.resume().then(audioState); }
+function audioState() {
+  const on = ctx?.state === 'running';
+  document.body.classList.toggle('needs-unlock', !on);
+  if (!on) { say('Ton noch gesperrt: einmal eine Taste am Laptop drücken oder klicken.'); sl.notify('TON AUS: 1x TASTE', 'AM LAPTOP DRUECKEN'); }
+  else say('Bereit. Viel Spaß!');
+}
+addEventListener('pointerdown', unlockAudio, true);
+addEventListener('keydown', unlockAudio, true);
+start().then(() => { audioState(); ctx.onstatechange = audioState; }).catch(() => {});
 const demoIndex = name => Math.max(0, [...$('factory').options].findIndex(o => o.text === name));
 async function loadFactory(i) {
   const data = await fm('factory', { index: i });
