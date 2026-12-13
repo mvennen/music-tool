@@ -314,9 +314,10 @@ function altState(leds, keys, playing) {
   st[14] = playing ? 1 : 0; st[18] = 0;
   const fw = FIRMWARES.find(f => f.id === S.firmware);
   const L = S.altLabels;
-  const knobs = L ? L.cols.map((c, i) => [c.label ? c.label.toUpperCase() : '', (c.value + (c.unit ? ' ' + c.unit : '')).trim(), c.ratio]) : [['K1', ''], ['K2', ''], ['K3', ''], ['K4', '']];
+  const knobs = L ? L.cols.slice(0, 4).map((c, i) => [c.label ? c.label.toUpperCase() : '', (c.value + (c.unit ? ' ' + c.unit : '')).trim(), c.ratio]) : [['K1', ''], ['K2', ''], ['K3', ''], ['K4', '']];
   const [eng = '', page = ''] = (L?.title || '').split('|');
-  return { state: st, alt: true, screen: { knobs, targets: [], engine: eng.toUpperCase(), page: page.toUpperCase() }, workspace: { name: fw?.name || '' } };
+  const next = L ? L.cols.slice(4).map(c => c.label ? { label: c.label.toUpperCase(), value: (c.value + (c.unit ? ' ' + c.unit : '')).trim(), ratio: c.ratio } : null) : [];
+  return { state: st, alt: true, screen: { knobs, next, targets: [], engine: eng.toUpperCase(), page: page.toUpperCase() }, workspace: { name: fw?.name || '' } };
 }
 let altImg;
 function onAlt(m) {
@@ -370,7 +371,7 @@ const fmFire = (type, extra = {}) => {
   }
   if (isAlt()) { // Community-Firmwares: nur Panel und MIDI
     if (type === 'panic') { fmNode.port.postMessage({ type: 'release' }); for (let ch = 0; ch < 16; ch++) fmNode.port.postMessage({ type: 'midi', data: [0xB0 | ch, 123, 0] }); return; }
-    if (!['control', 'midi', 'release'].includes(type)) return;
+    if (!['control', 'midi', 'release', 'knob2'].includes(type)) return;
     if (type === 'midi') extra = { data: Array.from(extra.data) };
   }
   fmNode.port.postMessage({ type, ...extra });
@@ -545,6 +546,7 @@ function knob(i, d) {
   }
   if (i < 4) return control(2, ENC.k1 + i, d);
   if (i === 7 && S.shift) { S.master = Math.max(0, Math.min(1023, S.master + d * 12)); control(3, 0, S.master); return refreshSL(); }
+  if (isAlt() && S.altLabels?.cols[i]?.label) return fmFire('knob2', { slot: i - 4, value: d });
   const ex = pageExtras()[i - 4];
   if (ex) return fm('lcd', { context: S.fm.screen.context, action: ex.action, index: ex.index, owner: ex.owner, delta: d }).catch(() => {});
   if (i === 4) return control(2, ENC.select, d);
@@ -621,11 +623,26 @@ function toggleSongs(on = !S.songs) {
   if (on) sl.notify('SONGS', 'Pad=laden Shift+Pad=sichern');
   refreshAll();
 }
+// Community-Firmwares und Jangada: Projekt-Schnappschuss über das Worklet
+function altReq(type, extra = {}) {
+  if (!fmNode) return Promise.reject(new Error('keine Firmware'));
+  const id = ++reqId, node = fmNode;
+  return new Promise((res, rej) => {
+    const on = e => { if (e.data.id === id) { node.port.removeEventListener('message', on); res(e.data); } };
+    node.port.addEventListener('message', on); node.port.start?.();
+    setTimeout(() => { node.port.removeEventListener('message', on); rej(new Error('Firmware antwortet nicht')); }, 3000);
+    node.port.postMessage({ type, id, ...extra });
+  });
+}
 async function saveSong(slot) {
-  if (isAlt()) { sl.notify('NUR FM1 OPEN', 'Firmware: SAVE-Taste'); toggleSongs(false); return; }
-  const fmData = await fm('export');
-  const name = (S.fm?.workspace?.name || 'SONG').trim() || 'SONG ' + (slot + 1);
-  S.songList[slot] = { name, fm: fmData, saw: { ...S.saw, bpm: undefined }, sawPreset: S.sawPreset, key: S.key, scale: S.scale, mode: S.mode, layer: S.layer, date: Date.now() };
+  const fw = FIRMWARES.find(f => f.id === S.firmware);
+  let fmData = null, fwData = null;
+  if (isAlt()) {
+    fwData = (await altReq('snap').catch(() => ({}))).data;
+    if (!fwData) { sl.notify('SPEICHERN', 'geht hier nicht'); toggleSongs(false); return; }
+  } else fmData = await fm('export');
+  const name = isAlt() ? `${fw.name} ${slot + 1}` : (S.fm?.workspace?.name || 'SONG').trim() || 'SONG ' + (slot + 1);
+  S.songList[slot] = { name, firmware: S.firmware, fwData, fm: fmData, saw: { ...S.saw, bpm: undefined }, sawPreset: S.sawPreset, key: S.key, scale: S.scale, mode: S.mode, layer: S.layer, date: Date.now() };
   await idb.set('songs', S.songList);
   S.currentSong = slot;
   sl.notify(`GESPEICHERT ${slot + 1}`, name);
@@ -634,10 +651,12 @@ async function saveSong(slot) {
 }
 async function loadSong(slot) {
   const song = S.songList[slot];
-  if (song && isAlt()) { await loadFirmware('open'); }
   if (!song) { sl.notify(`PLATZ ${slot + 1} LEER`, 'Shift+Pad = sichern'); return; }
+  const want = song.firmware || 'open';
+  if (want !== S.firmware) { await loadFirmware(want); refreshAll(); }
   panic();
-  await fm('import', { data: song.fm.slice() });
+  if (want === 'open') await fm('import', { data: song.fm.slice() });
+  else await altReq('restore', { data: song.fwData }).catch(e => sl.notify('LADEN', e.message.slice(0, 18)));
   Object.assign(S, { key: song.key ?? S.key, scale: song.scale ?? S.scale, sawPreset: song.sawPreset ?? S.sawPreset, layer: !!song.layer });
   S.saw = { ...SAW_DEFAULT, ...song.saw, bpm: S.saw.bpm };
   sendSaw();
@@ -708,10 +727,10 @@ function drawSL() {
     }
     const ws = S.fm?.workspace;
     const extra = S.fm?.alt ? [['SELECT', '< >'], ['ALGO', '< >'], ['PRESETS', '< >'], ['MASTER', String(Math.round(S.master / 10.23))]] : [['SPUR', `${t + 1} ${SOURCES[S.fm?.state[8 + t * 20]] || ''}`], ['ALGO', '<  >'], ['PRESET', ws?.name || ''], ['MASTER', String(Math.round(S.master / 10.23))]];
-    const ex = pageExtras();
+    const ex = S.fm?.alt ? (S.fm.screen.next || []) : pageExtras();
     for (let i = 4; i < 8; i++) {
       const e = ex[i - 4];
-      if (e) sl.column(i, [e.label, e.value, FM_SOFT[i][0], FM_SOFT[i + 8][0]], [127, 127, 127], numericValue(e.value));
+      if (e) sl.column(i, [e.label, e.value, FM_SOFT[i][0], FM_SOFT[i + 8][0]], [127, 127, 127], e.ratio >= 0 ? Math.round(e.ratio * 127 / 1000) : numericValue(e.value));
       else sl.column(i, [extra[i - 4][0], extra[i - 4][1], FM_SOFT[i][0], FM_SOFT[i + 8][0]], i === 4 ? tc : [60, 60, 60], i === 7 ? Math.round(S.master / 8.06) : null);
     }
     const tempo = S.fm ? S.fm.state[18] | (S.fm.state[19] << 8) : 120;

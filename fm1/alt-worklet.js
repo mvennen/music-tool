@@ -74,6 +74,25 @@ class AltFirmware extends AudioWorkletProcessor {
           this.queue.push({ b: false, mask: on ? (this.keys |= 1 << k) : (this.keys &= ~(1 << k)) });
         }
       }
+    } else if (m.type === 'snap') { // Song-Speicher: das Projekt der Firmware als Bytes
+      let data = null;
+      if (ex.sl_snap_buf) { const n = ex.sl_snap(); data = { kind: 'proj', bytes: new Uint8Array(ex.memory.buffer, ex.sl_snap_buf() >>> 0, n).slice() }; }
+      else if (ex.sl_snap && ex.web_store) {
+        ex.sl_snap(); const objs = {};
+        for (let o = 0; o < ex.web_nobj(); o++) { const n = ex.web_store_len(o); if (n >= 0) objs[o] = new Uint8Array(ex.memory.buffer, ex.web_store(o), n).slice(); }
+        data = { kind: 'store', objs };
+      }
+      this.port.postMessage({ type: 'snap', id: m.id, data });
+    } else if (m.type === 'restore') {
+      const d = m.data; let rc = -1;
+      if (d?.kind === 'proj' && ex.sl_snap_buf) { new Uint8Array(ex.memory.buffer, ex.sl_snap_buf() >>> 0, d.bytes.length).set(d.bytes); rc = ex.sl_restore(); }
+      else if (d?.kind === 'store' && ex.sl_restore) {
+        const max = ex.web_store_max ? ex.web_store_max() : 1 << 20;
+        for (const [o, bytes] of Object.entries(d.objs)) { const b = bytes.subarray(0, max); new Uint8Array(ex.memory.buffer, ex.web_store(+o), b.length).set(b); ex.web_store_set_len(+o, b.length); }
+        rc = ex.sl_restore();
+      }
+      this.port.postMessage({ type: 'restored', id: m.id, rc });
+    } else if (m.type === 'knob2') { if (ex.sl_knob2) ex.sl_knob2(m.slot | 0, m.value | 0);
     } else if (m.type === 'release') { this.btn = this.keys = 0; this.queue.push({ b: true, mask: 0 }, { b: false, mask: 0 }); }
   }
   input() { // jede Änderung bleibt ≥ 24 ms Gerätezeit stehen (Entprellung der Firmware)
@@ -119,13 +138,13 @@ class AltFirmware extends AudioWorkletProcessor {
       }
     }
     if (ex.sl_labels && (this.labelTick = (this.labelTick || 0) + 1) % 4 === 0) { // Reglernamen (selbst gebaute Builds)
-      const b = new Uint8Array(mem, ex.sl_labels() >>> 0, 32 + 4 * 44);
+      const b = new Uint8Array(mem, ex.sl_labels() >>> 0, 32 + 8 * 44);
       let sig = ''; for (let i = 0; i < b.length; i++) sig += String.fromCharCode(b[i]);
       if (sig !== this.sentLabels) {
         this.sentLabels = sig;
         const str = (o, n) => { let t = ''; for (let j = 0; j < n && b[o + j]; j++) t += String.fromCharCode(b[o + j] < 128 ? b[o + j] : 63); return t.trim(); };
         const dv = new DataView(b.buffer, b.byteOffset, b.length);
-        msg.labels = { title: str(0, 32), cols: [0, 1, 2, 3].map(c => { const o = 32 + c * 44; return { label: str(o, 16), value: str(o + 16, 16), unit: str(o + 32, 8), ratio: dv.getInt32(o + 40, true) }; }) };
+        msg.labels = { title: str(0, 32), cols: [0, 1, 2, 3, 4, 5, 6, 7].map(c => { const o = 32 + c * 44; return { label: str(o, 16), value: str(o + 16, 16), unit: str(o + 32, 8), ratio: dv.getInt32(o + 40, true) }; }) };
       }
     }
     if (msg.leds !== undefined || msg.fb || msg.sectors || msg.store || msg.labels) this.port.postMessage(msg, transfer);

@@ -13,6 +13,18 @@ class Jangada extends AudioWorkletProcessor {
     this.ids = []; this.dirty = true;
     this.port.onmessage = ({ data }) => {
       if (data.type === 'stop') { this.dead = true; return; }
+      if (data.type === 'snap') { // Song-Speicher: Engines, Presets, alle Parameter und die globalen Werte
+        const x = this.x;
+        const tracks = [0, 1, 2, 3].map(t => ({ e: x.st_track_engine(t), p: x.st_track_preset(t), v: Array.from({ length: 128 }, (_, id) => x.st_param_get(t, id)) }));
+        this.port.postMessage({ type: 'snap', id: data.id, data: { kind: 'jg', tracks, g: Array.from({ length: 64 }, (_, id) => x.st_global_get(id)) } });
+        return;
+      }
+      if (data.type === 'restore') {
+        const x = this.x, d = data.data;
+        d.tracks.forEach((t, i) => { x.st_engine(i, t.e); x.st_preset(i, t.p); t.v.forEach((v, id) => x.st_param(i, id, v)); });
+        d.g.forEach((v, id) => x.st_global(id, v));
+        this.port.postMessage({ type: 'restored', id: data.id }); this.dirty = true; return;
+      }
       if (data.ids) this.ids = data.ids;
       for (const [fn, ...args] of data.calls || []) if (fn.startsWith('st_') && typeof this.x[fn] === 'function') this.x[fn](...args);
       this.dirty = true;
