@@ -118,7 +118,17 @@ class AltFirmware extends AudioWorkletProcessor {
         for (let o = 0; o < ex.web_nobj(); o++) { const n = ex.web_store_len(o); if (n >= 0) msg.store[o] = new Uint8Array(mem, ex.web_store(o), n).slice(); }
       }
     }
-    if (msg.leds !== undefined || msg.fb || msg.sectors || msg.store) this.port.postMessage(msg, transfer);
+    if (ex.sl_labels && (this.labelTick = (this.labelTick || 0) + 1) % 4 === 0) { // Reglernamen (selbst gebaute Builds)
+      const b = new Uint8Array(mem, ex.sl_labels() >>> 0, 32 + 4 * 44);
+      let sig = ''; for (let i = 0; i < b.length; i++) sig += String.fromCharCode(b[i]);
+      if (sig !== this.sentLabels) {
+        this.sentLabels = sig;
+        const str = (o, n) => { let t = ''; for (let j = 0; j < n && b[o + j]; j++) t += String.fromCharCode(b[o + j] < 128 ? b[o + j] : 63); return t.trim(); };
+        const dv = new DataView(b.buffer, b.byteOffset, b.length);
+        msg.labels = { title: str(0, 32), cols: [0, 1, 2, 3].map(c => { const o = 32 + c * 44; return { label: str(o, 16), value: str(o + 16, 16), unit: str(o + 32, 8), ratio: dv.getInt32(o + 40, true) }; }) };
+      }
+    }
+    if (msg.leds !== undefined || msg.fb || msg.sectors || msg.store || msg.labels) this.port.postMessage(msg, transfer);
   }
   process(_, outputs) {
     if (this.dead) return false;

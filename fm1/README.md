@@ -29,7 +29,8 @@ Soft-Reihe 2: ENG−, ENG+, PRESET−, PRESET+, OCT−, OCT+, PLAY, PANIC. Pads 
 Fader 1–4 = Spur-Lautstärke, 5–7 = BPM, Delay, Reverb, 8 = Master. Fader-Buttons 1–4 = Spuren stumm.
 
 Bei den Community-Firmwares steuert das SL MkIII das FM-1-Panel: Knobs, Buttons, Pads als Tasten bzw. Schritte, Fader 8 als Master, Tastatur per MIDI (X0X und LCD-4: über die Panel-Tasten).
-Was die Regler gerade tun, zeigt nur das FM-1-Bild auf der Seite, denn diese Firmwares geben ihre Parameternamen nicht heraus.
+Die SL-Displays zeigen bei allen Firmwares, was die Knobs 1–4 gerade regeln (Name, Wert, Balken), und im Mitteldisplay Engine und Seite.
+Dafür sind die Community-Firmwares mit einem kleinen Zusatz-Export neu gebaut (siehe `firmwares/sl-patch/`).
 Felucca speichert seine Projekte im Browser.
 
 ## Belegung

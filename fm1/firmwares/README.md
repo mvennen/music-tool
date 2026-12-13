@@ -1,11 +1,13 @@
 # Community-Firmwares für das FM-1 (Browser-Builds)
 
-Diese `.wasm`-Dateien sind die unveränderten Browser-Emulator-Builds der jeweiligen Projekte. Sie wurden aus deren
-`gh-pages`-Branch übernommen und laufen in `../alt-worklet.js`. Alle stehen unter **GPL-3.0**, siehe `../COPYING-GPL-3.txt`.
+Diese `.wasm`-Dateien sind Browser-Emulator-Builds der jeweiligen Projekte und laufen in `../alt-worklet.js` (Jangada in
+`../jangada-worklet.js`). Felucca, Melodee, X0X und LCD-4 sind selbst gebaut, aus denselben Quell-Commits wie die
+`gh-pages`-Builds, mit einer kleinen Ergänzung: dem Export `sl_labels()`, der Reglernamen, Werte und Seite für die SL-Displays
+liefert. Patch und Build-Skript liegen in `sl-patch/` (Emscripten 7.0.5). Alle stehen unter **GPL-3.0**, siehe `../COPYING-GPL-3.txt`.
 Der vollständige Quellcode liegt in den verlinkten Repositories. Die Engines bringen eigene Lizenzen mit (MIT, MPL-2.0 u. a.),
 siehe die LICENSE-/CREDITS-Dateien dort.
 
-| Datei | Projekt | Quelle (Commit) | Build (gh-pages-Commit) |
+| Datei | Projekt | Quelle (Commit) | ursprünglicher Build (gh-pages-Commit) |
 |---|---|---|---|
 | felucca.wasm | Felucca von Leo Kuroshita / Hügelton Instruments | https://github.com/hugelton/Felucca (f5b8b5d8) | 062b02fb, `webapp/try/felucca.wasm` |
 | melodee.wasm | Melodee von keremimo (Felucca-Fork: Prophet-5, CZ-1, FM6, SID) | https://github.com/keremimo/melodee (73b54d49) | fe6c1d9c, `emu/melodee.wasm` |

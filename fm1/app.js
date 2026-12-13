@@ -137,7 +137,7 @@ const FIRMWARES = [
 const isAlt = () => S.firmware !== 'open';
 async function loadFirmware(id) {
   const fw = FIRMWARES.find(f => f.id === id) || FIRMWARES[0];
-  S.firmware = fw.id; store.set('firmware', fw.id);
+  S.firmware = fw.id; store.set('firmware', fw.id); S.altLabels = null; S.altLeds = null;
   if (fmNode) { const old = fmNode; old.port.onmessage = null; try { old.port.postMessage({ type: 'release' }); old.port.postMessage({ type: 'stop' }); old.disconnect(); } catch {} fmNode = null; }
   for (const p of pending.values()) p.rej(new Error('Firmware gewechselt')); pending.clear();
   S.fm = null; S.alt = null;
@@ -313,7 +313,10 @@ function altState(leds, keys, playing) {
   for (let k = 0; k < 27; k++) st[182 + k] = (keys >> k) & 1;
   st[14] = playing ? 1 : 0; st[18] = 0;
   const fw = FIRMWARES.find(f => f.id === S.firmware);
-  return { state: st, alt: true, screen: { knobs: [['K1', ''], ['K2', ''], ['K3', ''], ['K4', '']], targets: [] }, workspace: { name: fw?.name || '' } };
+  const L = S.altLabels;
+  const knobs = L ? L.cols.map((c, i) => [c.label ? c.label.toUpperCase() : '', (c.value + (c.unit ? ' ' + c.unit : '')).trim(), c.ratio]) : [['K1', ''], ['K2', ''], ['K3', ''], ['K4', '']];
+  const [eng = '', page = ''] = (L?.title || '').split('|');
+  return { state: st, alt: true, screen: { knobs, targets: [], engine: eng.toUpperCase(), page: page.toUpperCase() }, workspace: { name: fw?.name || '' } };
 }
 let altImg;
 function onAlt(m) {
@@ -331,7 +334,9 @@ function onAlt(m) {
   }
   if (m.sectors) idb.set('sectors:' + S.firmware, m.sectors).catch(() => {});
   if (m.store) idb.set('store:' + S.firmware, m.store).catch(() => {});
-  if (m.leds !== undefined) { S.fm = altState(m.leds, m.keys, m.playing); renderFmUi(); refreshSL(); }
+  if (m.labels) S.altLabels = m.labels;
+  if (m.leds !== undefined) S.altLeds = [m.leds, m.keys, m.playing];
+  if (m.leds !== undefined || m.labels) { S.fm = altState(...(S.altLeds || [0, 0, 0])); renderFmUi(); refreshSL(); }
 }
 function renderFirmwareUi() {
   const sel = $('firmware'); if (!sel) return;
@@ -698,8 +703,8 @@ function drawSL() {
   } else {
     const knobs = S.fm?.screen?.knobs || [];
     for (let i = 0; i < 4; i++) {
-      const [label = '', value = ''] = knobs[i] || [];
-      sl.column(i, [label || `K${i + 1}`, value, FM_SOFT[i][0], FM_SOFT[i + 8][0]], tc, numericValue(value));
+      const [label = '', value = '', ratio] = knobs[i] || [];
+      sl.column(i, [label || (S.fm?.alt && S.altLabels ? '' : `K${i + 1}`), value, FM_SOFT[i][0], FM_SOFT[i + 8][0]], tc, ratio >= 0 ? Math.round(ratio * 127 / 1000) : numericValue(value));
     }
     const ws = S.fm?.workspace;
     const extra = S.fm?.alt ? [['SELECT', '< >'], ['ALGO', '< >'], ['PRESETS', '< >'], ['MASTER', String(Math.round(S.master / 10.23))]] : [['SPUR', `${t + 1} ${SOURCES[S.fm?.state[8 + t * 20]] || ''}`], ['ALGO', '<  >'], ['PRESET', ws?.name || ''], ['MASTER', String(Math.round(S.master / 10.23))]];
@@ -712,7 +717,7 @@ function drawSL() {
     const tempo = S.fm ? S.fm.state[18] | (S.fm.state[19] << 8) : 120;
     const page = PAGE_NAMES[S.fm?.state[1]] || 'SEITE ' + (S.fm?.state[1] ?? '');
     const more = allExtras().length > 4 ? ` ${Math.floor(S.extraOffset / 4) + 1}/${Math.ceil(allExtras().length / 4)}` : '';
-    if (S.fm?.alt) sl.column(8, [`FW ${ws?.name || ''}`, 'Shift+Scene^ = FW', `${S.padBank ? 'PADS: OP/SPUR' : 'PADS: TASTEN'}${S.layer ? ' +LAYER' : ''}`, playing() ? 'PLAY' : 'STOP'], [127, 127, 127]);
+    if (S.fm?.alt) sl.column(8, [S.fm.screen.page ? `${S.fm.screen.engine} ${S.fm.screen.page}`.trim() : `FW ${ws?.name || ''}`, S.fm.screen.page ? `FW ${ws?.name || ''}` : 'Shift+Scene^ = FW', `${S.padBank ? 'PADS: OP/SPUR' : 'PADS: TASTEN'}${S.layer ? ' +LAYER' : ''}`, playing() ? 'PLAY' : 'STOP'], [127, 127, 127]);
     else sl.column(8, [`T${t + 1} ${SOURCES[S.fm?.state[8 + t * 20]] || ''} ${page}${more}`, ws?.name || '', `${S.padBank ? 'PADS: OP/SPUR' : 'PADS: STEPS'}${S.layer ? ' +LAYER' : ''}`, `${playing() ? 'PLAY ' : ''}${tempo} BPM`], tc);
   }
   // Soft-Buttons 1-16
