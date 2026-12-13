@@ -18,6 +18,8 @@
     <button id="connect" class="pri">Keyboard verbinden</button>
     <label class="btn">Lied öffnen<input id="file" type="file" accept=".json,.musicxml,.xml" hidden></label>
     <button id="demo">Beispiel</button>
+    <button id="progressBtn">Erfolge</button>
+    <button id="settingsBtn">Einstellungen</button>
     <span id="midiState" class="pill">Kein Keyboard</span>
   </div>
 </header>
@@ -43,6 +45,20 @@
   <span id="stats"></span>
   <span class="mute">Leertaste: Start/Stopp · ←: Takt zurück · Fußschalter: Takt zurück</span>
 </footer>
+<dialog id="settingsDlg">
+  <h2>Einstellungen</h2>
+  <p class="mute">Wird in diesem Browser gespeichert.</p>
+  <label>Tasten-LED zum Anschlagen <select id="ledStrike"></select></label>
+  <label>Tasten-LED beim Halten <select id="ledHold"></select></label>
+  <div class="row"><button id="ledTest">LEDs testen</button></div>
+  <p class="mute">Der Test lässt C4 und D4 (rechts, blau) sowie C3 und D3 (links, grün) kurz leuchten: jeweils erst „Anschlagen“, dann „Halten“.</p>
+  <div class="row"><button id="clearProgress">Alle Erfolge löschen</button><button data-close class="pri">Fertig</button></div>
+</dialog>
+<dialog id="progressDlg">
+  <h2>Erfolge</h2>
+  <ul id="progressList" class="list"></ul>
+  <div class="row"><button data-close class="pri">Schließen</button></div>
+</dialog>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>

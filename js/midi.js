@@ -117,5 +117,8 @@ function ascii(s) {
     .replace(/ß/g, 'ss').replace(/[^\x20-\x7E]/g, '?');
 }
 
-// Novation-Palette: je Farbe hell, voll, gedimmt, schwach gedimmt
-export const COLORS = { off: 0, right: 45, rightHold: 47, left: 21, leftHold: 23, wrong: 5 };
+// Novation-Palette: je Farbe vier Stufen (hell, voll, gedimmt, schwach), Stufe 4 = aus
+const BASE = { right: 44, left: 20, wrong: 4 };
+export const LEVELS = ['Hell', 'Voll', 'Gedimmt', 'Schwach', 'Aus'];
+export const ledColor = (kind, level) => (level >= 4 ? 0 : BASE[kind] + level);
+export const COLORS = { off: 0, right: 45, left: 21, wrong: 5 };
