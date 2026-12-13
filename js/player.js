@@ -1,0 +1,116 @@
+// Lernmodus (wartet auf dich) und Spielmodus (läuft im Tempo weiter)
+import { buildSteps, measureOf, songLength } from './song.js';
+
+export class Player extends EventTarget {
+  constructor() {
+    super();
+    this.song = null;
+    this.mode = 'learn';
+    this.hands = ['R', 'L'];
+    this.tempo = 1; // Faktor auf das Liedtempo
+    this.pos = 0; // aktuelle Position in Vierteln
+    this.stepIndex = 0;
+    this.steps = [];
+    this.pressed = new Set();
+    this.running = false;
+    this.stats = { hits: 0, misses: 0, wrong: 0 };
+    this._raf = 0;
+  }
+
+  load(song) {
+    this.stop();
+    this.song = song;
+    this.rebuild();
+    this.seek(0);
+  }
+
+  rebuild() {
+    if (!this.song) return;
+    this.steps = buildSteps(this.song, this.hands);
+    this.length = songLength(this.song);
+  }
+
+  setHands(hands) { this.hands = hands; this.rebuild(); this.seek(this.pos); }
+  setMode(mode) { this.stop(); this.mode = mode; this.seek(this.pos); }
+
+  get currentStep() { return this.steps[this.stepIndex] || null; }
+
+  // Noten, die als Nächstes gespielt werden müssen
+  get expected() {
+    if (this.mode === 'learn') return this.currentStep ? this.currentStep.notes : [];
+    return this.song ? this.song.notes.filter(n => this.hands.includes(n.hand) && n.t <= this.pos && n.t + Math.max(n.dur, 0.25) > this.pos) : [];
+  }
+
+  seek(t) {
+    this.pos = Math.max(0, t);
+    this.stepIndex = this.steps.findIndex(s => s.t >= this.pos - 1e-6);
+    if (this.stepIndex < 0) this.stepIndex = this.steps.length;
+    if (this.mode === 'learn' && this.currentStep) this.pos = this.currentStep.t;
+    this.done = new Set();
+    this.#emit();
+  }
+
+  // Ein Takt zurück (Fußschalter). Steht man am Taktanfang, geht es in den vorherigen Takt.
+  back() {
+    if (!this.song) return;
+    const bpmM = this.song.beatsPerMeasure;
+    let m = measureOf(this.song, this.pos);
+    const atStart = this.pos - m * bpmM < 0.5;
+    if (atStart || this.mode === 'play') m = Math.max(0, m - 1);
+    this.seek(m * bpmM);
+  }
+
+  noteOn(pitch) {
+    if (!this.song) return;
+    if (this.mode === 'learn') {
+      const step = this.currentStep;
+      if (!step) return;
+      if (step.notes.some(n => n.pitch === pitch)) {
+        this.pressed.add(pitch);
+        if (step.notes.every(n => this.pressed.has(n.pitch))) {
+          this.stats.hits++;
+          this.stepIndex++;
+          this.pressed.clear();
+          this.pos = this.currentStep ? this.currentStep.t : this.length;
+          if (!this.currentStep) this.dispatchEvent(new Event('finished'));
+        }
+      } else {
+        this.stats.wrong++;
+        this.dispatchEvent(new CustomEvent('wrong', { detail: pitch }));
+      }
+    } else {
+      const hit = this.song.notes.find(n => this.hands.includes(n.hand) && n.pitch === pitch && !this.done.has(n) && Math.abs(n.t - this.pos) < 0.35 * this.tempo + 0.15);
+      if (hit) { this.done.add(hit); this.stats.hits++; }
+      else { this.stats.wrong++; this.dispatchEvent(new CustomEvent('wrong', { detail: pitch })); }
+    }
+    this.#emit();
+  }
+
+  noteOff(pitch) { this.pressed.delete(pitch); }
+
+  play() {
+    if (this.mode !== 'play' || !this.song || this.running) return;
+    this.running = true;
+    let last = performance.now();
+    const tick = now => {
+      if (!this.running) return;
+      const beats = (now - last) / 60000 * this.song.bpm * this.tempo;
+      last = now;
+      const before = this.pos;
+      this.pos += beats;
+      for (const n of this.song.notes) {
+        if (this.hands.includes(n.hand) && n.t + 0.5 > before && n.t + 0.5 <= this.pos && !this.done.has(n)) this.stats.misses++;
+      }
+      if (this.pos >= this.length) { this.pos = this.length; this.stop(); this.dispatchEvent(new Event('finished')); }
+      this.#emit();
+      this._raf = requestAnimationFrame(tick);
+    };
+    this._raf = requestAnimationFrame(tick);
+    this.#emit();
+  }
+
+  stop() { this.running = false; cancelAnimationFrame(this._raf); this.#emit(); }
+  toggle() { this.running ? this.stop() : this.play(); }
+
+  #emit() { this.dispatchEvent(new Event('change')); }
+}

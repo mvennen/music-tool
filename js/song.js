@@ -1,0 +1,101 @@
+// Liedmodell: Noten mit Startzeit und Dauer in Vierteln (beats), Hand R oder L.
+// {title, titleOriginal, composer, source, bpm, beatsPerMeasure, notes:[{t, dur, pitch, hand}]}
+
+const STEP = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+
+export function normalizeSong(raw) {
+  const song = {
+    title: raw.title || 'Ohne Titel',
+    titleOriginal: raw.titleOriginal || '',
+    composer: raw.composer || '',
+    source: raw.source || '',
+    level: raw.level ?? null,
+    bpm: raw.bpm || 90,
+    beatsPerMeasure: raw.beatsPerMeasure || 4,
+    notes: (raw.notes || []).map(n => ({ t: +n.t, dur: +n.dur || 1, pitch: +n.pitch, hand: n.hand === 'L' ? 'L' : 'R' }))
+      .sort((a, b) => a.t - b.t || a.pitch - b.pitch),
+  };
+  return song;
+}
+
+// Fasst gleichzeitige Noten zu Schritten zusammen (für den Lernmodus)
+export function buildSteps(song, hands) {
+  const steps = [];
+  for (const n of song.notes) {
+    if (!hands.includes(n.hand)) continue;
+    const last = steps[steps.length - 1];
+    if (last && Math.abs(last.t - n.t) < 1e-6) last.notes.push(n);
+    else steps.push({ t: n.t, notes: [n] });
+  }
+  return steps;
+}
+
+export function measureOf(song, t) { return Math.floor(t / song.beatsPerMeasure + 1e-6); }
+
+export function songLength(song) {
+  return song.notes.reduce((m, n) => Math.max(m, n.t + n.dur), 0);
+}
+
+// Einfacher MusicXML-Import (partwise): Noten, Akkorde, zwei Systeme, backup/forward, Bindebögen
+export function parseMusicXML(text) {
+  const doc = new DOMParser().parseFromString(text, 'application/xml');
+  if (doc.querySelector('parsererror')) throw new Error('Die Datei ist kein gültiges MusicXML.');
+  const q = (el, sel) => el.querySelector(sel)?.textContent?.trim();
+  const title = q(doc, 'work > work-title') || q(doc, 'movement-title') || 'Importiertes Lied';
+  const composer = q(doc, 'identification > creator[type="composer"]') || '';
+  const parts = [...doc.querySelectorAll('part')];
+  if (!parts.length) throw new Error('Keine Stimmen in der Datei gefunden.');
+  const notes = [];
+  let bpm = 0, beatsPerMeasure = 4;
+  const open = new Map(); // gebundene Noten: pitch -> Note
+
+  parts.forEach((part, partIndex) => {
+    let divisions = 1, measureStart = 0, measureLen = 4;
+    for (const measure of part.querySelectorAll(':scope > measure')) {
+      let pos = 0, lastStart = 0, maxPos = 0;
+      for (const el of measure.children) {
+        const tag = el.tagName;
+        if (tag === 'attributes') {
+          const d = q(el, 'divisions'); if (d) divisions = +d;
+          const beats = q(el, 'time > beats'), type = q(el, 'time > beat-type');
+          if (beats && type) { measureLen = +beats * 4 / +type; beatsPerMeasure = measureLen; }
+        } else if (tag === 'direction' || tag === 'sound') {
+          const tempo = (tag === 'sound' ? el : el.querySelector('sound'))?.getAttribute('tempo');
+          if (tempo && !bpm) bpm = Math.round(+tempo);
+        } else if (tag === 'backup') {
+          pos -= +q(el, 'duration') / divisions;
+        } else if (tag === 'forward') {
+          pos += +q(el, 'duration') / divisions; maxPos = Math.max(maxPos, pos);
+        } else if (tag === 'note') {
+          if (el.querySelector('grace')) continue;
+          const dur = (+q(el, 'duration') || 0) / divisions;
+          const isChord = !!el.querySelector('chord');
+          const start = isChord ? lastStart : pos;
+          if (!isChord) { lastStart = pos; pos += dur; maxPos = Math.max(maxPos, pos); }
+          if (el.querySelector('rest')) continue;
+          const step = q(el, 'pitch > step'), oct = q(el, 'pitch > octave');
+          if (!step || oct == null) continue;
+          const pitch = 12 * (+oct + 1) + STEP[step] + Math.round(+(q(el, 'pitch > alter') || 0));
+          const staff = +(q(el, 'staff') || 1);
+          const hand = parts.length > 1 ? (partIndex === 0 ? 'R' : 'L') : (staff >= 2 ? 'L' : 'R');
+          const t = measureStart + start;
+          const ties = [...el.querySelectorAll('tie')].map(x => x.getAttribute('type'));
+          if (ties.includes('stop') && open.has(pitch)) {
+            const prev = open.get(pitch);
+            prev.dur = t + dur - prev.t;
+            if (!ties.includes('start')) open.delete(pitch);
+            continue;
+          }
+          const note = { t, dur, pitch, hand };
+          notes.push(note);
+          if (ties.includes('start')) open.set(pitch, note);
+        }
+      }
+      measureStart += Math.max(maxPos, measure.getAttribute('implicit') === 'yes' ? maxPos : measureLen);
+    }
+  });
+  return normalizeSong({ title, composer, bpm: bpm || 90, beatsPerMeasure, notes });
+}
+
+export const NOTE_NAMES = ['C', 'Cis', 'D', 'Dis', 'E', 'F', 'Fis', 'G', 'Gis', 'A', 'B', 'H'];
+export const noteName = p => NOTE_NAMES[p % 12] + (Math.floor(p / 12) - 1);
