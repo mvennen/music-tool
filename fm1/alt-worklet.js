@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// AudioWorklet für Community-Firmwares des FM-1 (Felucca-Familie: Felucca, Melodee, X0X …).
+// Die .wasm-Dateien sind die Browser-Builds der jeweiligen Projekte (GPL-3.0, Quellen siehe firmwares/README.md).
+// Nach den worklet.js dieser Projekte (hugelton/Felucca, keremimo/melodee, charlesvestal/fm1-x0x).
+// Einheitliche Eingabe wie in fm1-worklet.js: Buttons/Encoder in der Reihenfolge von FM1 Open,
+// hier je Firmware übersetzt.
+
+// FM1-Open-Reihenfolge: 0 OCT-, 1 OCT+, 2 FX, 3 SEL/SCL, 4 ENV, 5 LFO, 6 EDIT, 7 GLO, 8 HOME, 9 SAVE, 10 ARP, 11 SEQ, 12 PLAY, 13 REC
+const BTN_FELUCCA = [12, 13, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+// Encoder FM1 Open: 0 SELECT, 1 ALGORITHM, 2-5 K1-K4, 6 PRESETS
+const ENC_FELUCCA = [0, 1, 3, 4, 5, 6, 2];
+const IDENT = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+
+class AltFirmware extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.ex = null; this.queue = []; this.nextOk = 0; this.btn = 0; this.keys = 0;
+    this.lastFrame = 0; this.sentDraws = -1; this.sentLeds = ''; this.sentWrites = -1;
+    this.port.onmessage = e => this.onMessage(e.data);
+  }
+  async onMessage(m) {
+    if (m.type === 'load') {
+      try {
+        const stub = new Proxy({
+          clock_time_get: (id, prec, ptr) => { const v = new DataView(this.ex.memory.buffer); v.setBigUint64(ptr, BigInt(Math.round(currentTime * 1e9)), true); return 0; },
+        }, { get: (t, k) => (k in t ? t[k] : () => 0) });
+        const { instance } = await WebAssembly.instantiate(m.wasm, { env: stub, wasi_snapshot_preview1: stub });
+        const ex = this.ex = instance.exports;
+        ex._initialize?.();
+        this.abi = ex.web_screen ? 'felucca' : ex.web_encoder ? 'melodee' : 'x0x';
+        this.btnMap = this.abi === 'melodee' ? IDENT : BTN_FELUCCA;
+        this.encMap = this.abi === 'melodee' ? [0, 1, 2, 3, 4, 5, 6] : ENC_FELUCCA;
+        if (this.abi === 'felucca') {
+          ex.web_nor_erase();
+          const nor = new Uint8Array(ex.memory.buffer, ex.web_nor(), ex.web_nor_size());
+          for (const [k, v] of Object.entries(m.sectors || {})) if (v.length === 4096) nor.set(v, +k);
+          ex.web_master(m.master ?? 800); ex.web_boot();
+          this.sentWrites = ex.web_flash_writes_count();
+        } else if (this.abi === 'melodee') ex.web_boot(m.master ?? 800);
+        else { ex.web_master(m.master ?? 2800); ex.web_boot(); }
+        this.port.postMessage({ type: 'ready', abi: this.abi, midi: !!(ex.web_midi || ex.web_midi_in) });
+      } catch (err) { this.port.postMessage({ type: 'error', message: String(err?.message || err) }); }
+      return;
+    }
+    if (m.type === 'stop') { this.dead = true; return; }
+    const ex = this.ex; if (!ex) return;
+    if (m.type === 'control') {
+      if (m.kind === 0 && m.index < 14) {
+        const bit = 1 << this.btnMap[m.index];
+        this.queue.push({ b: true, mask: m.value ? (this.btn |= bit) : (this.btn &= ~bit) });
+      } else if (m.kind === 1 && m.index < 27) {
+        const bit = 1 << m.index;
+        this.queue.push({ b: false, mask: m.value ? (this.keys |= bit) : (this.keys &= ~bit) });
+      } else if (m.kind === 2) {
+        const role = this.encMap[m.index];
+        if (this.abi === 'melodee') ex.web_encoder(role, m.value | 0); else ex.web_enc(role, m.value | 0);
+      } else if (m.kind === 3) ex.web_master(this.abi === 'x0x' ? Math.round(m.value * 4) : m.value | 0);
+    } else if (m.type === 'midi') {
+      const [s, a = 0, b = 0] = m.data;
+      if (ex.web_midi) ex.web_midi(s, a, b);
+      else if (ex.web_midi_in) ex.web_midi_in(s, a, b);
+      else { // keine MIDI-Schnittstelle: Noten F3..G5 auf die 27 Tasten legen
+        const t = s & 0xF0, k = a - 53;
+        if ((t === 0x90 || t === 0x80) && k >= 0 && k < 27) {
+          const on = t === 0x90 && b > 0;
+          this.queue.push({ b: false, mask: on ? (this.keys |= 1 << k) : (this.keys &= ~(1 << k)) });
+        }
+      }
+    } else if (m.type === 'release') { this.btn = this.keys = 0; this.queue.push({ b: true, mask: 0 }, { b: false, mask: 0 }); }
+  }
+  input() { // jede Änderung bleibt ≥ 24 ms Gerätezeit stehen (Entprellung der Firmware)
+    const now = currentTime * 1000;
+    while (this.queue.length && now >= this.nextOk) {
+      const q = this.queue.shift();
+      if (q.b) this.ex.web_buttons(q.mask >>> 0); else this.ex.web_keys(q.mask >>> 0);
+      this.nextOk = now + 24;
+    }
+  }
+  publish() {
+    const ex = this.ex, mem = ex.memory.buffer, msg = { type: 'frame' }, transfer = [];
+    let lb, lk;
+    if (this.abi === 'melodee') { lb = ex.web_led_buttons() >>> 0; lk = ex.web_led_keys() >>> 0; }
+    else { lb = ex.web_lit_buttons() >>> 0; lk = ex.web_lit_keys() >>> 0; }
+    // LED-Buttons auf FM1-Open-Reihenfolge zurückübersetzen
+    let leds = 0; this.btnMap.forEach((bit, i) => { if ((lb >> bit) & 1) leds |= 1 << i; });
+    const playing = ex.web_playing ? ex.web_playing() : (lb >> (this.abi === 'melodee' ? 12 : 10)) & 1;
+    const key = leds + ',' + lk + ',' + playing;
+    if (key !== this.sentLeds) { this.sentLeds = key; msg.leds = leds; msg.keys = lk; msg.playing = playing; }
+    const draws = this.abi === 'felucca' ? ex.web_screen_draws() : this.abi === 'melodee' ? ex.web_fb_gen() : ex.web_blits();
+    if (draws !== this.sentDraws) {
+      this.sentDraws = draws;
+      msg.fb = new Uint16Array(mem, this.abi === 'felucca' ? ex.web_screen() : ex.web_fb(), 240 * 240).slice();
+      msg.swap = true; // alle Felucca-Builds speichern RGB565 mit dem High-Byte zuerst
+      transfer.push(msg.fb.buffer);
+    }
+    if (this.abi === 'felucca') {
+      const w = ex.web_flash_writes_count();
+      if (w !== this.sentWrites) {
+        this.sentWrites = w;
+        const nor = new Uint8Array(mem, ex.web_nor(), ex.web_nor_size()), out = {};
+        for (const [a, b] of [[0x97000, 0xE0000], [0xE5000, 0xE8000], [0xFC000, 0x100000]])
+          for (let o = a; o < b; o += 4096) { const s = nor.subarray(o, o + 4096); if (s.some(v => v !== 0xFF)) out[o] = s.slice(); }
+        msg.sectors = out;
+      }
+    }
+    if (msg.leds !== undefined || msg.fb || msg.sectors) this.port.postMessage(msg, transfer);
+  }
+  process(_, outputs) {
+    if (this.dead) return false;
+    const ex = this.ex; if (!ex) return true;
+    if (this.queue.length) this.input();
+    const out = outputs[0], n = out[0].length;
+    ex.web_render(n);
+    out[0].set(new Float32Array(ex.memory.buffer, ex.web_out_l(), n));
+    if (out[1]) out[1].set(new Float32Array(ex.memory.buffer, ex.web_out_r(), n));
+    if (currentTime - this.lastFrame >= 1 / 30) { this.lastFrame = currentTime; this.publish(); }
+    return true;
+  }
+}
+registerProcessor('fm1-alt', AltFirmware);

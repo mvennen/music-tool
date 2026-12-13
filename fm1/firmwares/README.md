@@ -1,0 +1,16 @@
+# Community-Firmwares für das FM-1 (Browser-Builds)
+
+Diese `.wasm`-Dateien sind die unveränderten Browser-Emulator-Builds der jeweiligen Projekte. Sie wurden aus deren
+`gh-pages`-Branch übernommen und laufen in `../alt-worklet.js`. Alle stehen unter **GPL-3.0**, siehe `../COPYING-GPL-3.txt`.
+Der vollständige Quellcode liegt in den verlinkten Repositories. Die Engines bringen eigene Lizenzen mit (MIT, MPL-2.0 u. a.),
+siehe die LICENSE-/CREDITS-Dateien dort.
+
+| Datei | Projekt | Quelle (Commit) | Build (gh-pages-Commit) |
+|---|---|---|---|
+| felucca.wasm | Felucca von Leo Kuroshita / Hügelton Instruments | https://github.com/hugelton/Felucca (f5b8b5d8) | 062b02fb, `webapp/try/felucca.wasm` |
+| melodee.wasm | Melodee von keremimo (Felucca-Fork: Prophet-5, CZ-1, FM6, SID) | https://github.com/keremimo/melodee (73b54d49) | fe6c1d9c, `emu/melodee.wasm` |
+| x0x.wasm | X0X von Charles Vestal (Felucca-Fork: 2× TB-303, TR-909, TR-808) | https://github.com/charlesvestal/fm1-x0x (7badd547) | 2d67e4a2, `emu/x0x.wasm` |
+
+Weitere Firmwares der Felucca-Familie mit gleicher Browser-Schnittstelle (`web_render`, `web_buttons`, `web_keys`,
+`web_enc`, `web_master`, `web_midi`, Bildschirm-Puffer) lassen sich so ergänzen: `.wasm` hierher legen und in
+`FIRMWARES` in `../app.js` eintragen. Eine Übersicht aller FM-1-Firmwares gibt es unter https://github.com/aroum/fm1-custom-fw.

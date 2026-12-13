@@ -15,6 +15,17 @@ Die Seite zeigt ein virtuelles SL MkIII, das live spiegelt, was auf Displays und
 Man kann es auch mit der Maus bedienen. Die Projekte des FM-1 (16 Speicherplätze, Samples,
 DX7-Bibliothek) werden im Browser gespeichert (IndexedDB).
 
+## Firmwares
+Wählbar über das Menü auf der Seite oder am Keyboard mit **Shift + Scene ▲**:
+- **FM1 OPEN**: die Original-Firmware V14, voll gemappt (Displays zeigen alle Parameter, Song-Speicher, Demos).
+- **FELUCCA**: 9 Engines, z. B. Analog, 4-OP-FM, LOFI-Chiptune und Granular.
+- **MELODEE**: Prophet-5, Casio CZ-1, DX7 und SID-Chip (C64).
+- **X0X**: zwei TB-303, TR-909, TR-808 und Breakbeats.
+
+Bei den Community-Firmwares steuert das SL MkIII das FM-1-Panel: Knobs, Buttons, Pads als Tasten bzw. Schritte, Fader 8 als Master, Tastatur per MIDI (X0X: über die Panel-Tasten).
+Was die Regler gerade tun, zeigt nur das FM-1-Bild auf der Seite, denn diese Firmwares geben ihre Parameternamen nicht heraus.
+Felucca speichert seine Projekte im Browser.
+
 ## Belegung
 | SL MkIII | FM-1-Modus (Scene ▲) | SAW·CHIP-Modus (Scene ▼) |
 |---|---|---|

@@ -54,6 +54,7 @@ const store = {
 };
 const S = {
   extraOffset: 0,
+  firmware: store.get('firmware', 'open'),
   mode: store.get('mode', 'fm1'),     // welche Engine die Regler steuern: 'fm1' | 'saw'
   layer: store.get('layer', false),   // Tastatur spielt beide Engines
   padBank: 0,                         // FM-1: 0 = Schritte/Noten, 1 = OP/Spuren
@@ -92,25 +93,17 @@ function saveFlash(bytes) { clearTimeout(flashTimer); flashTimer = setTimeout(()
 async function startAudio() {
   if (audioReady) { if (ctx.state !== 'running') await ctx.resume(); return; }
   say('Lade FM-1-Engine …');
-  ctx = new AudioContext({ latencyHint: 'interactive' });
-  const [wasm, flash] = await Promise.all([
-    fetch('fm1.wasm').then(r => { if (!r.ok) throw new Error('fm1.wasm fehlt'); return r.arrayBuffer(); }),
-    idb.get('flash').catch(() => undefined),
-  ]);
+  // 44,1 kHz wie das FM-1: die Community-Firmwares rechnen fest mit dieser Rate
+  try { ctx = new AudioContext({ latencyHint: 'interactive', sampleRate: 44100 }); } catch { ctx = new AudioContext({ latencyHint: 'interactive' }); }
   await ctx.audioWorklet.addModule('fm1-worklet.js');
+  await ctx.audioWorklet.addModule('alt-worklet.js');
   await ctx.audioWorklet.addModule('supersaw-worklet.js');
-  const master = ctx.createGain(); master.gain.value = 0.9;
+  const master = fx.master = ctx.createGain(); master.gain.value = 0.9;
   const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -6; comp.ratio.value = 4;
   fx.analyser = ctx.createAnalyser(); fx.analyser.fftSize = 1024;
   master.connect(comp).connect(fx.analyser).connect(ctx.destination);
 
-  fmNode = new AudioWorkletNode(ctx, 'fm1-engine', {
-    numberOfInputs: 0, outputChannelCount: [2],
-    processorOptions: { wasm: new Uint8Array(wasm), flash: flash instanceof Uint8Array ? flash : undefined },
-  });
-  const ready = new Promise(res => { fmNode.port.addEventListener('message', e => { if (e.data.type === 'ready') res(); }); });
-  fmNode.port.onmessage = e => onFm(e.data);
-  fmNode.connect(master);
+  const ready = loadFirmware(S.firmware);
 
   sawNode = new AudioWorkletNode(ctx, 'saw-chip', { numberOfInputs: 0, outputChannelCount: [2] });
   sawNode.port.onmessage = e => { if (e.data.type === 'meter') S.sawMeter = e.data; };
@@ -132,20 +125,118 @@ function impulse(ctx, secs) {
   for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 2.5); }
   return b;
 }
+// ---------------- Firmwares: Original (FM1 Open) oder Community-Firmwares der Felucca-Familie ----------------
+const FIRMWARES = [
+  { id: 'open', name: 'FM1 OPEN', desc: 'Original-Firmware V14: DX7-FM, 303, 808, PSG (8-Bit), Pluck, Sampler – 8 Spuren' },
+  { id: 'felucca', name: 'FELUCCA', file: 'firmwares/felucca.wasm', desc: 'Felucca (hugelton): 9 Engines – Analog, 4-OP-FM, Phase, LOFI-Chiptune, Sample, Voice, Trio, Orgel, Granular' },
+  { id: 'melodee', name: 'MELODEE', file: 'firmwares/melodee.wasm', desc: 'Melodee (keremimo): Prophet-5, Casio CZ-1, DX7/FM6 und SID-Chip (C64) – 8-Bit pur' },
+  { id: 'x0x', name: 'X0X', file: 'firmwares/x0x.wasm', desc: 'X0X (charlesvestal): zwei TB-303, TR-909, TR-808 und Breakbeats – Acid-Groovebox' },
+];
+const isAlt = () => S.firmware !== 'open';
+async function loadFirmware(id) {
+  const fw = FIRMWARES.find(f => f.id === id) || FIRMWARES[0];
+  S.firmware = fw.id; store.set('firmware', fw.id);
+  if (fmNode) { const old = fmNode; old.port.onmessage = null; try { old.port.postMessage({ type: 'release' }); old.port.postMessage({ type: 'stop' }); old.disconnect(); } catch {} fmNode = null; }
+  for (const p of pending.values()) p.rej(new Error('Firmware gewechselt')); pending.clear();
+  S.fm = null; S.alt = null;
+  say(`Lade Firmware ${fw.name} …`);
+  if (fw.id === 'open') {
+    const [wasm, flash] = await Promise.all([
+      fetch('fm1.wasm').then(r => { if (!r.ok) throw new Error('fm1.wasm fehlt'); return r.arrayBuffer(); }),
+      idb.get('flash').catch(() => undefined),
+    ]);
+    const node = fmNode = new AudioWorkletNode(ctx, 'fm1-engine', {
+      numberOfInputs: 0, outputChannelCount: [2],
+      processorOptions: { wasm: new Uint8Array(wasm), flash: flash instanceof Uint8Array ? flash : undefined },
+    });
+    const ready = new Promise(res => node.port.addEventListener('message', e => { if (e.data.type === 'ready') res(); }));
+    node.port.onmessage = e => onFm(e.data);
+    node.connect(fx.master);
+    renderFirmwareUi();
+    return ready;
+  }
+  const [wasm, sectors] = await Promise.all([
+    fetch(fw.file).then(r => { if (!r.ok) throw new Error(fw.file + ' fehlt'); return r.arrayBuffer(); }),
+    idb.get('sectors:' + fw.id).catch(() => undefined),
+  ]);
+  const node = fmNode = new AudioWorkletNode(ctx, 'fm1-alt', { numberOfInputs: 0, outputChannelCount: [2] });
+  const ready = new Promise((res, rej) => node.port.addEventListener('message', e => {
+    if (e.data.type === 'ready') { S.altInfo = e.data; res(); } else if (e.data.type === 'error') rej(new Error(e.data.message));
+  }));
+  node.port.onmessage = e => onAlt(e.data);
+  node.onprocessorerror = e => console.warn('Worklet-Absturz', e.message || e);
+  node.port.postMessage({ type: 'load', wasm, sectors, master: S.master });
+  node.connect(fx.master);
+  S.fm = altState(0, 0, 0);
+  renderFirmwareUi();
+  ready.then(() => { sl.notify('FIRMWARE', fw.name); say(`${fw.name} läuft.`); }).catch(e => say('Firmware-Fehler: ' + e.message));
+  return ready;
+}
+function nextFirmware(d = 1) {
+  const i = FIRMWARES.findIndex(f => f.id === S.firmware);
+  const fw = FIRMWARES[(i + d + FIRMWARES.length) % FIRMWARES.length];
+  sl.notify('FIRMWARE', fw.name + ' ...');
+  return loadFirmware(fw.id).then(refreshAll);
+}
+// Community-Firmwares liefern nur LEDs und Bild: daraus ein Zustand im Format von FM1 Open
+function altState(leds, keys, playing) {
+  const st = new Uint8Array(225);
+  for (let i = 0; i < 14; i++) st[168 + i] = (leds >> i) & 1;
+  for (let k = 0; k < 27; k++) st[182 + k] = (keys >> k) & 1;
+  st[14] = playing ? 1 : 0; st[18] = 0;
+  const fw = FIRMWARES.find(f => f.id === S.firmware);
+  return { state: st, alt: true, screen: { knobs: [['K1', ''], ['K2', ''], ['K3', ''], ['K4', '']], targets: [] }, workspace: { name: fw?.name || '' } };
+}
+let altImg;
+function onAlt(m) {
+  if (m.type === 'error') console.warn('Firmware-Fehler', m.message);
+  if (m.type !== 'frame') return;
+  S.altFrames = (S.altFrames || 0) + 1; if (m.fb) S.altFb = (S.altFb || 0) + 1;
+  if (m.fb) {
+    altImg ??= lcd.createImageData(240, 240);
+    const d = altImg.data;
+    for (let i = 0; i < 57600; i++) {
+      let v = m.fb[i]; if (m.swap) v = ((v >> 8) | (v << 8)) & 0xFFFF;
+      const at = i * 4; d[at] = ((v >> 11) * 255 / 31) | 0; d[at + 1] = (((v >> 5) & 63) * 255 / 63) | 0; d[at + 2] = ((v & 31) * 255 / 31) | 0; d[at + 3] = 255;
+    }
+    lcd.putImageData(altImg, 0, 0);
+  }
+  if (m.sectors) idb.set('sectors:' + S.firmware, m.sectors).catch(() => {});
+  if (m.leds !== undefined) { S.fm = altState(m.leds, m.keys, m.playing); renderFmUi(); refreshSL(); }
+}
+function renderFirmwareUi() {
+  const sel = $('firmware'); if (!sel) return;
+  if (!sel.options.length) sel.innerHTML = FIRMWARES.map(f => `<option value="${f.id}">${f.name}</option>`).join('');
+  sel.value = S.firmware;
+  const fw = FIRMWARES.find(f => f.id === S.firmware);
+  $('firmware-desc').textContent = fw.desc;
+  document.body.classList.toggle('alt-fw', isAlt());
+}
+
 function fm(type, extra = {}, transfer = []) {
   if (!fmNode) return Promise.resolve();
+  if (isAlt() && !['control', 'midi', 'release'].includes(type)) return Promise.reject(new Error('Nur mit der Original-Firmware (FM1 OPEN)'));
   const id = ++reqId;
   return new Promise((res, rej) => { pending.set(id, { res, rej }); fmNode.port.postMessage({ type, id, ...extra }, transfer); });
 }
-const fmFire = (type, extra = {}) => fmNode && fmNode.port.postMessage({ type, ...extra });
+const fmFire = (type, extra = {}) => {
+  if (!fmNode) return;
+  if (isAlt()) { // Community-Firmwares: nur Panel und MIDI
+    if (type === 'panic') { fmNode.port.postMessage({ type: 'release' }); for (let ch = 0; ch < 16; ch++) fmNode.port.postMessage({ type: 'midi', data: [0xB0 | ch, 123, 0] }); return; }
+    if (!['control', 'midi', 'release'].includes(type)) return;
+    if (type === 'midi') extra = { data: Array.from(extra.data) };
+  }
+  fmNode.port.postMessage({ type, ...extra });
+};
 const control = (kind, index, value) => fmFire('control', { kind, index, value });
-const bridge = (fn, ...args) => fmFire('bridge', { fn, args });
+const bridge = (fn, ...args) => !isAlt() && fmFire('bridge', { fn, args });
 function tapButton(i) { control(0, i, 1); setTimeout(() => control(0, i, 0), 60); }
 
 // ---------------- Frames der FM-1-Engine ----------------
 const lcd = $('lcd').getContext('2d'), img = lcd.createImageData(240, 240);
 for (let i = 3; i < img.data.length; i += 4) img.data[i] = 255;
 function onFm(m) {
+  if (isAlt()) return;
   if (m.id && pending.has(m.id)) { const p = pending.get(m.id); pending.delete(m.id); m.error ? p.rej(new Error(m.error)) : p.res(m.data); return; }
   if (m.type !== 'frame') return;
   if (m.pixels) {
@@ -262,7 +353,7 @@ sl.addEventListener('cc', e => {
   if (cc >= CC.soft && cc < CC.soft + 24) return soft(cc - CC.soft, down);
   if (!down && ![CC.play, CC.record].includes(cc)) return;
   switch (cc) {
-    case CC.sceneTop: return setMode('fm1');
+    case CC.sceneTop: return S.shift ? nextFirmware(1) : setMode('fm1');
     case CC.sceneBottom: return setMode('saw');
     case CC.options: S.layer = !S.layer; store.set('layer', S.layer); sl.notify('LAYER', S.layer ? 'FM-1 + SAW-CHIP' : 'aus'); return refreshAll();
     case CC.clear: return panic();
@@ -320,6 +411,7 @@ function allExtras() { return (S.fm?.screen?.targets || []).filter(t => t.label 
 const PAGE_NAMES = { 0: 'HOME', 1: 'SEQ', 2: 'SELECT', 3: 'ENVELOPE', 4: 'LFO', 6: 'GLOBAL', 8: 'SAVE', 10: 'FX', 15: 'EDIT', 16: 'PRESETS' };
 function fader(i, v) {
   if (S.mode === 'saw') return setSaw(SAW_FADERS[i][0], v / 127);
+  if (isAlt()) { if (i === 7) { S.master = Math.round(v * 1023 / 127); control(3, 0, S.master); refreshSL(); } return; }
   bridge('sl_track_volume', i, v);
 }
 function soft(i, down) {
@@ -376,6 +468,7 @@ function toggleSongs(on = !S.songs) {
   refreshAll();
 }
 async function saveSong(slot) {
+  if (isAlt()) { sl.notify('NUR FM1 OPEN', 'Firmware: SAVE-Taste'); toggleSongs(false); return; }
   const fmData = await fm('export');
   const name = (S.fm?.workspace?.name || 'SONG').trim() || 'SONG ' + (slot + 1);
   S.songList[slot] = { name, fm: fmData, saw: { ...S.saw, bpm: undefined }, sawPreset: S.sawPreset, key: S.key, scale: S.scale, mode: S.mode, layer: S.layer, date: Date.now() };
@@ -387,6 +480,7 @@ async function saveSong(slot) {
 }
 async function loadSong(slot) {
   const song = S.songList[slot];
+  if (song && isAlt()) { await loadFirmware('open'); }
   if (!song) { sl.notify(`PLATZ ${slot + 1} LEER`, 'Shift+Pad = sichern'); return; }
   panic();
   await fm('import', { data: song.fm.slice() });
@@ -449,7 +543,7 @@ function drawSL() {
       sl.column(i, [label || `K${i + 1}`, value, FM_SOFT[i][0], FM_SOFT[i + 8][0]], tc, numericValue(value));
     }
     const ws = S.fm?.workspace;
-    const extra = [['SPUR', `${t + 1} ${SOURCES[S.fm?.state[8 + t * 20]] || ''}`], ['ALGO', '<  >'], ['PRESET', ws?.name || ''], ['MASTER', String(Math.round(S.master / 10.23))]];
+    const extra = S.fm?.alt ? [['SELECT', '< >'], ['ALGO', '< >'], ['PRESETS', '< >'], ['MASTER', String(Math.round(S.master / 10.23))]] : [['SPUR', `${t + 1} ${SOURCES[S.fm?.state[8 + t * 20]] || ''}`], ['ALGO', '<  >'], ['PRESET', ws?.name || ''], ['MASTER', String(Math.round(S.master / 10.23))]];
     const ex = pageExtras();
     for (let i = 4; i < 8; i++) {
       const e = ex[i - 4];
@@ -459,7 +553,8 @@ function drawSL() {
     const tempo = S.fm ? S.fm.state[18] | (S.fm.state[19] << 8) : 120;
     const page = PAGE_NAMES[S.fm?.state[1]] || 'SEITE ' + (S.fm?.state[1] ?? '');
     const more = allExtras().length > 4 ? ` ${Math.floor(S.extraOffset / 4) + 1}/${Math.ceil(allExtras().length / 4)}` : '';
-    sl.column(8, [`T${t + 1} ${SOURCES[S.fm?.state[8 + t * 20]] || ''} ${page}${more}`, ws?.name || '', `${S.padBank ? 'PADS: OP/SPUR' : 'PADS: STEPS'}${S.layer ? ' +LAYER' : ''}`, `${playing() ? 'PLAY ' : ''}${tempo} BPM`], tc);
+    if (S.fm?.alt) sl.column(8, [`FW ${ws?.name || ''}`, 'Shift+Scene^ = FW', `${S.padBank ? 'PADS: OP/SPUR' : 'PADS: TASTEN'}${S.layer ? ' +LAYER' : ''}`, playing() ? 'PLAY' : 'STOP'], [127, 127, 127]);
+    else sl.column(8, [`T${t + 1} ${SOURCES[S.fm?.state[8 + t * 20]] || ''} ${page}${more}`, ws?.name || '', `${S.padBank ? 'PADS: OP/SPUR' : 'PADS: STEPS'}${S.layer ? ' +LAYER' : ''}`, `${playing() ? 'PLAY ' : ''}${tempo} BPM`], tc);
   }
   // Soft-Buttons 1-16
   for (let i = 0; i < 16; i++) {
@@ -609,7 +704,7 @@ function renderMap() {
     ['Track ◀ ▶ · Screen ▲▼', 'Spur wechseln · weitere Zusatz-Parameter blättern (sonst ALGORITHM)'],
   ];
   rows.push(['Transport', 'Play/Stop = Sequencer · Record = REC · ◀◀ ▶▶ = Projekt · Shift + ◀◀ ▶▶ = Demo-Songs laden · Loop = Tap-Tempo'],
-    ['Scene oben / unten', 'FM-1 / SAW·CHIP steuern'], ['Options', 'Layer (Tastatur spielt beide)'], ['Duplicate', 'Song-Speicher: Pad = Song laden, Shift + Pad = Song speichern (16 Plätze)'], ['Clear', 'Panic'], ['Grid / Pads ▲▼', 'Pad-Bank (FM-1)']);
+    ['Scene oben / unten', 'FM-1 / SAW·CHIP steuern · Shift + Scene oben = nächste Firmware'], ['Options', 'Layer (Tastatur spielt beide)'], ['Duplicate', 'Song-Speicher: Pad = Song laden, Shift + Pad = Song speichern (16 Plätze)'], ['Clear', 'Panic'], ['Grid / Pads ▲▼', 'Pad-Bank (FM-1)']);
   $('map').innerHTML = rows.map(([a, b]) => `<tr><th>${a}</th><td>${b}</td></tr>`).join('');
 }
 
@@ -697,7 +792,7 @@ function start() {
     try { await sl.connect(); } catch (e) { $('midi-status').textContent = e.message; }
     document.body.classList.add('running');
     refreshAll();
-    fm('factories').then(names => {
+    if (!isAlt()) fm('factories').then((names = []) => {
       $('factory').innerHTML = names.map((n, i) => `<option value="${i}">${n}</option>`).join('');
       $('factory').value = String(names.indexOf('CHIP PARADE'));
     });
@@ -718,6 +813,7 @@ addEventListener('keydown', unlockAudio, true);
 start().then(() => { audioState(); ctx.onstatechange = audioState; }).catch(() => {});
 const demoIndex = name => Math.max(0, [...$('factory').options].findIndex(o => o.text === name));
 async function loadFactory(i) {
+  if (isAlt()) { sl.notify('DEMOS NUR IN', 'FM1 OPEN (Shift+Scene)'); return; }
   const data = await fm('factory', { index: i });
   await fm('import', { data }, [data.buffer]);
   say(`Demo „${$('factory').options[i]?.text}“ geladen.`);
@@ -729,6 +825,7 @@ $('quick-sawchip').onclick = async () => { await start(); S.layer = true; store.
 $('factory-load').onclick = () => start().then(() => loadFactory(+$('factory').value));
 $('fm-play').onclick = () => start().then(() => tapButton(BTN.play));
 $('mode-fm1').onclick = () => setMode('fm1');
+$('firmware').onchange = e => start().then(() => loadFirmware(e.target.value)).then(refreshAll);
 $('mode-saw').onclick = () => setMode('saw');
 $('layer').onclick = () => { S.layer = !S.layer; store.set('layer', S.layer); refreshAll(); };
 $('panic').onclick = () => panic();
@@ -755,4 +852,4 @@ for (const [name, idx] of Object.entries(ENC)) {
 }
 renderSawUi();
 // Für Tests im Headless-Browser
-window.__musiktool = { S, sl, noteOn, noteOff, start, setMode, loadPreset, fm, chordFor };
+window.__musiktool = { S, sl, fx, noteOn, noteOff, start, setMode, loadPreset, fm, chordFor };

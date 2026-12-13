@@ -76,3 +76,5 @@ body.needs-unlock #status { color: #ffd36b; font-weight: 600; }
 .songs { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
 .songs button { font-size: 11px; padding: 4px; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--dim); }
 .songs button small { color: #5a6380; margin-right: 4px; } .songs button.used { color: var(--text); border-color: #1f6b4a; } .songs button.on { background: #1f4a37; }
+.fwrow { margin: -4px 0 12px; font-size: 13px; color: var(--dim); } .fwrow select { margin-left: 6px; font-weight: 600; }
+body.alt-fw .tracks, body.alt-fw #fm-knobs { display: none; }

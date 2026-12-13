@@ -164,6 +164,7 @@
       }
       resetAudio(){this.position=this.blockFrames;this.fraction=0;this.next(this.a);this.next(this.b);}
       command(message) {
+        if(message.type==='stop'){this.dead=true;return;}
         try {
           const data=this.core.command(message);
           if(['panic','import','clear'].includes(message.type))this.resetAudio();
@@ -173,6 +174,7 @@
       }
       publish(force=false){const message=this.core.frame(force);this.port.postMessage(message,Object.values(message).filter(v=>ArrayBuffer.isView(v)).map(v=>v.buffer));}
       process(inputs,outputs) {
+        if(this.dead)return false;
         const out=outputs[0];if(!out?.[0])return true;
         const left=out[0],right=out[1],length=left.length;
         if(this.buffer.buffer!==this.c.memory.buffer)
