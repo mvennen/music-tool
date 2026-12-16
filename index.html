@@ -18,6 +18,7 @@
   </div>
   <div class="row">
     <button id="connect" class="pri">Keyboard verbinden</button>
+    <button id="songsBtn">Meine Lieder</button>
     <label class="btn">Lied öffnen<input id="file" type="file" accept=".json,.musicxml,.xml" hidden></label>
     <button id="demo">Beispiel</button>
     <button id="progressBtn">Erfolge</button>
@@ -70,6 +71,12 @@
   <div class="row"><button id="footLearn">Footswitch erkennen</button> <span class="mute" id="footInfo"></span></div>
   <p class="mute">„Haltepedal“: Der Spieler reagiert nicht auf das Pedal, es hält nur den Klang (in GarageBand und beim Ton über MIDI). Für die Footswitch-Buchse einmal „Footswitch erkennen“ drücken und das Pedal treten.</p>
   <div class="row"><button id="clearProgress">Alle Erfolge löschen</button><button data-close class="pri">Fertig</button></div>
+</dialog>
+<dialog id="songsDlg">
+  <h2>Meine Lieder</h2>
+  <p class="mute">Jedes Lied, das du mit „Lied öffnen“ lädst, bleibt hier in diesem Browser gespeichert. Ein Lied mit gleichem Titel ersetzt das alte.</p>
+  <ul id="songList" class="list"></ul>
+  <div class="row"><label class="btn">Lied öffnen<input id="file2" type="file" accept=".json,.musicxml,.xml" hidden></label><button data-close class="pri">Schließen</button></div>
 </dialog>
 <dialog id="progressDlg">
   <h2>Erfolge</h2>

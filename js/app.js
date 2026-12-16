@@ -137,14 +137,15 @@ document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => setView(
 async function loadDemo() { const res = await fetch('songs/ode-an-die-freude.json'); return toPackage(await res.json()); }
 $('demo').onclick = async () => openPackage(await loadDemo());
 
-$('file').onchange = async e => {
+$('file').onchange = $('file2').onchange = async e => {
+  if (e.target.id === 'file2') $('songsDlg').close();
   const f = e.target.files[0]; if (!f) return;
   try {
     const p = toPackage(await f.text(), f.name);
     if (p.levels.length) levelSong(p, p.levels[0].level); // prüft, ob die Datei lesbar ist
-    library.put(p);
     openPackage(p);
-  } catch (err) { $('songSub').textContent = 'Konnte die Datei nicht lesen: ' + err.message; }
+    await library.put(p);
+  } catch (err) { $('songSub').textContent = 'Konnte die Datei nicht lesen oder speichern: ' + err.message; }
   e.target.value = '';
 };
 
@@ -299,8 +300,9 @@ function saveProgress() {
 
 const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const HANDS = { R: 'rechts', L: 'links', RL: 'beide' };
-function renderProgress() {
-  const all = progress.all(), lib = library.all();
+async function renderProgress() {
+  const all = progress.all();
+  const lib = Object.fromEntries((await library.all()).map(e => [e.title, true]));
   const titles = [...new Set([...Object.keys(all), ...Object.keys(lib)])];
   $('progressList').innerHTML = titles.length ? titles.map(t => {
     const runs = all[t] || [];
@@ -312,11 +314,42 @@ function renderProgress() {
     return `<li><div><b>${esc(t)}</b><span class="mute">${runs.length} Durchgänge · beste Trefferquote ${best} %${perLevel ? '<br>' + esc(perLevel) : ''}<br>Zuletzt: ${esc(lastTxt)}</span></div>${lib[t] ? `<button data-open="${esc(t)}">Öffnen</button>` : ''}</li>`;
   }).join('') : '<li class="mute">Noch keine Erfolge. Spiel ein Lied bis zum Ende.</li>';
 }
-$('progressList').onclick = e => {
+async function openSaved(title) {
+  const saved = await library.get(title);
+  if (!saved) return false;
+  openPackage(toPackage(saved));
+  library.touch(title);
+  return true;
+}
+$('progressList').onclick = async e => {
   const t = e.target.closest('[data-open]')?.dataset.open;
-  if (t && library.get(t)) { openPackage(toPackage(library.get(t))); $('progressDlg').close(); }
+  if (t && await openSaved(t)) $('progressDlg').close();
 };
-$('progressBtn').onclick = () => { renderProgress(); $('progressDlg').showModal(); };
+$('progressBtn').onclick = async () => { await renderProgress(); $('progressDlg').showModal(); };
+
+// ---------- Meine Lieder ----------
+async function renderSongs() {
+  const list = await library.all();
+  $('songList').innerHTML = list.length ? list.map(e => {
+    const p = e.pkg;
+    const sub = [p.titleOriginal, p.composer].filter(Boolean).join(' · ');
+    const levels = p.levels?.length ? `${p.levels.length} Stufen` : 'ohne Stufen';
+    const when = new Date(e.opened || e.added).toLocaleDateString('de-DE');
+    const cur = pkg?.title === e.title ? ' · gerade offen' : '';
+    return `<li><div><b>${esc(e.title)}</b><span class="mute">${sub ? esc(sub) + '<br>' : ''}${levels} · zuletzt ${when}${cur}</span></div>`
+      + `<div class="row"><button data-open="${esc(e.title)}" class="pri">Öffnen</button><button data-del="${esc(e.title)}">Löschen</button></div></li>`;
+  }).join('') : '<li class="mute">Noch keine Lieder gespeichert. Lade eins mit „Lied öffnen“, dann steht es hier.</li>';
+}
+$('songList').onclick = async e => {
+  const open = e.target.closest('[data-open]')?.dataset.open;
+  if (open && await openSaved(open)) { $('songsDlg').close(); return; }
+  const del = e.target.closest('[data-del]');
+  if (!del) return;
+  if (!del.dataset.armed) { del.dataset.armed = '1'; del.textContent = 'Wirklich löschen?'; return; }
+  await library.remove(del.dataset.del);
+  renderSongs();
+};
+$('songsBtn').onclick = async () => { await renderSongs(); $('songsDlg').showModal(); };
 
 // ---------- Einstellungen ----------
 function fillLevels(sel, value) {
@@ -359,10 +392,9 @@ connectMidi();
 
 // Zuletzt geöffnetes Lied wieder laden
 (async () => {
-  const saved = cfg.lastSong && library.get(cfg.lastSong);
   try {
-    if (saved) openPackage(toPackage(saved));
-    else if (cfg.lastSong === 'Ode an die Freude') openPackage(await loadDemo());
+    if (cfg.lastSong && await openSaved(cfg.lastSong)) return;
+    if (cfg.lastSong === 'Ode an die Freude') openPackage(await loadDemo());
   } catch (err) { $('songSub').textContent = 'Konnte das letzte Lied nicht öffnen: ' + err.message; }
 })();
 
