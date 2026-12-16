@@ -237,7 +237,7 @@ const litKeys = new Map();
 let lastMeasure = -1;
 // Tasten-LEDs: hell zum Anschlagen, gedimmt solange die Note laut Notenwert weiterklingt.
 // Kommt dieselbe Taste gleich noch einmal dran, geht die LED kurz aus und dann wieder hell an,
-// damit man den neuen Anschlag sieht. Beim Farbwechsel erst ausschalten: so nimmt das Keyboard die neue Farbe sicher an.
+// damit man den neuen Anschlag sieht.
 const litNote = new Map(), gapUntil = new Map();
 const RETRIGGER_MS = 120;
 function syncLeds() {
@@ -258,7 +258,6 @@ function syncLeds() {
   for (const [p] of litKeys) if (!want.has(p)) { midi.keyLed(p, 0); litKeys.delete(p); if (!gapUntil.has(p)) litNote.delete(p); }
   for (const [p, c] of want) {
     if (litKeys.get(p) === c) continue;
-    if (litKeys.has(p)) midi.keyLed(p, 0);
     midi.keyLed(p, c); litKeys.set(p, c);
   }
 }
