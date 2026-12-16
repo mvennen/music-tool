@@ -11,6 +11,7 @@ export function normalizeSong(raw) {
     source: raw.source || '',
     level: raw.level ?? null,
     bpm: raw.bpm || 90,
+    tempos: raw.tempos?.length ? raw.tempos : [{ t: 0, bpm: raw.bpm || 90 }], // Tempowechsel: [{t, bpm}]
     beatsPerMeasure: raw.beatsPerMeasure || 4,
     measures: raw.measures || 0,
     keys: raw.keys || [],
@@ -19,6 +20,18 @@ export function normalizeSong(raw) {
   };
   return song;
 }
+
+// Tempo (Viertel pro Minute) an Position t, laut den Tempowechseln im Lied
+export function bpmAt(song, t) {
+  let bpm = song.tempos?.[0]?.bpm || song.bpm || 90;
+  for (const x of song.tempos || []) { if (x.t <= t + 1e-6) bpm = x.bpm; else break; }
+  return bpm;
+}
+
+// Übliche Tempo-Angaben, falls ein Lied nur das Wort und keine Zahl hat (Mittelwerte)
+const TEMPO_WORDS = [[/grave|largo/i, 50], [/larghetto|lento/i, 60], [/adagio/i, 70], [/andantino/i, 88], [/andante/i, 80],
+  [/moderato/i, 100], [/allegretto/i, 112], [/allegro/i, 132], [/vivace/i, 150], [/presto/i, 170]];
+function tempoFromWord(w) { for (const [re, bpm] of TEMPO_WORDS) if (re.test(w)) return bpm; return 0; }
 
 // Fasst gleichzeitige Noten zu Schritten zusammen (für den Lernmodus)
 export function buildSteps(song, hands) {
@@ -49,6 +62,8 @@ export function parseMusicXML(text) {
   if (!parts.length) throw new Error('Keine Stimmen in der Datei gefunden.');
   const notes = [];
   let bpm = 0, beatsPerMeasure = 4, measures = 0;
+  const tempos = []; // {t, bpm}
+  const addTempo = (t, v) => { if (!v || tempos.some(x => Math.abs(x.t - t) < 1e-6)) return; tempos.push({ t, bpm: v }); };
   const keys = []; // Tonarten: {t, fifths, mode}
   const open = new Map(); // gebundene Noten: pitch -> Note
 
@@ -72,7 +87,9 @@ export function parseMusicXML(text) {
           }
         } else if (tag === 'direction' || tag === 'sound') {
           const tempo = (tag === 'sound' ? el : el.querySelector('sound'))?.getAttribute('tempo');
-          if (tempo && !bpm) bpm = Math.round(+tempo);
+          const word = tag === 'direction' ? q(el, 'direction-type > words') || '' : '';
+          const v = tempo ? Math.round(+tempo) : tempoFromWord(word);
+          if (v && partIndex === 0) { addTempo(measureStart + pos, v); if (!bpm) bpm = v; }
         } else if (tag === 'backup') {
           pos -= +q(el, 'duration') / divisions;
         } else if (tag === 'forward') {
@@ -107,7 +124,9 @@ export function parseMusicXML(text) {
     }
   });
   if (!keys.length) keys.push({ t: 0, fifths: 0, mode: 'major' });
-  return normalizeSong({ title, composer, bpm: bpm || 90, beatsPerMeasure, measures, keys, notes });
+  tempos.sort((a, b) => a.t - b.t);
+  if (tempos.length && tempos[0].t > 1e-6) tempos.unshift({ t: 0, bpm: tempos[0].bpm });
+  return normalizeSong({ title, composer, bpm: bpm || 90, tempos, beatsPerMeasure, measures, keys, notes });
 }
 
 export const NOTE_NAMES = ['C', 'Cis', 'D', 'Dis', 'E', 'F', 'Fis', 'G', 'Gis', 'A', 'B', 'H'];
