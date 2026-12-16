@@ -172,7 +172,9 @@ midi.addEventListener('noteoff', e => { view.pressed.delete(e.detail.pitch); pla
 midi.addEventListener('pedal', () => player.back());
 midi.addEventListener('button', e => {
   if (e.detail.cc === 115) togglePlay();        // Play
-  else if (e.detail.cc === 114) player.stop();  // Stop
+  else if (e.detail.cc === 114) {               // Stop; steht es schon (also zweimal Stop): zum Anfang
+    if (player.running) player.stop(); else toStart();
+  }
   else if (e.detail.cc === 112) player.back();  // Rewind
 });
 
@@ -203,10 +205,13 @@ $('tempoVal').textContent = Math.round(player.tempo * 100) + ' %';
 const togglePlay = () => player.toggle();
 $('play').onclick = togglePlay;
 $('back').onclick = () => player.back();
+function toStart() { player.stop(); player.seek(0); }
+$('start').onclick = toStart;
 addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
   if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
   if (e.code === 'ArrowLeft') { e.preventDefault(); player.back(); }
+  if (e.code === 'Home') { e.preventDefault(); toStart(); }
   if (e.code === 'ArrowUp') { e.preventDefault(); setLevel(levelIdx + 1); }
   if (e.code === 'ArrowDown') { e.preventDefault(); setLevel(levelIdx - 1); }
 });
