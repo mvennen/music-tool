@@ -103,6 +103,8 @@ export class Player extends EventTarget {
           this.stepIndex++;
           this.pressed.clear();
           this.pos = this.currentStep ? this.currentStep.t : this.length;
+          // Schritt geschafft: von step.t bis zur nächsten Position (für die Begleitung der anderen Hand)
+          this.dispatchEvent(new CustomEvent('step', { detail: { from: step.t, to: this.pos } }));
           if (!this.currentStep) this.dispatchEvent(new Event('finished'));
         }
       } else {

@@ -67,3 +67,4 @@ body.remote #msg{padding:24px;margin:0}
 #bookDlg input#bookName{width:100%;box-sizing:border-box}
 .coverbox{display:flex;gap:12px;align-items:center;margin:8px 0}
 #coverPrev img{max-width:120px;max-height:160px;border-radius:4px;border:1px solid var(--line);display:block}
+label.check{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
