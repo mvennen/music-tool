@@ -70,12 +70,19 @@ function toggleMark() {
 }
 function gotoMeasure(m) { if (player.song) player.seek(m * player.song.beatsPerMeasure); }
 // Zur Marke davor: steht man genau am Anfang eines markierten Takts, zur Marke davor; ohne Marke zum Anfang
+// Einmal treten: zurück zur letzten Marke (Anfang dieses Abschnitts).
+// Zweimal schnell treten: zur Marke davor.
+const DOUBLE_MS = 600;
+let lastMarkJump = { at: 0, to: -1 };
 function prevMark() {
   if (!player.song) return;
-  const bpmM = player.song.beatsPerMeasure, m = curMeasure();
-  const atStart = player.pos - m * bpmM < 0.25;
-  const before = marks.filter(x => x < m || (x === m && !atStart));
-  gotoMeasure(before.length ? before[before.length - 1] : 0);
+  const now = performance.now();
+  const double = now - lastMarkJump.at < DOUBLE_MS && lastMarkJump.to >= 0;
+  const m = double ? lastMarkJump.to : curMeasure();
+  const before = marks.filter(x => (double ? x < m : x <= m));
+  const to = before.length ? before[before.length - 1] : 0;
+  lastMarkJump = { at: now, to };
+  gotoMeasure(to);
 }
 $('markBtn').onclick = toggleMark;
 $('markSel').onchange = e => { if (e.target.value !== '') gotoMeasure(+e.target.value); e.target.value = ''; e.target.blur(); };
@@ -563,7 +570,7 @@ $('diagCopy').onclick = async () => {
   try { await navigator.clipboard.writeText(text); $('diagInfo').textContent = 'kopiert, bitte im Chat einfügen'; }
   catch { $('diagInfo').textContent = 'Kopieren ging nicht'; console.log(text); }
 };
-const PEDAL_LABELS = [['back', 'Takt zurück'], ['mark', 'Zur Marke davor'], ['start', 'Zum Anfang'], ['play', 'Start/Stopp'], ['sustain', 'Haltepedal (Sustain)'], ['off', 'Nichts']];
+const PEDAL_LABELS = [['back', 'Takt zurück'], ['mark', 'Zur Marke (2× = Marke davor)'], ['start', 'Zum Anfang'], ['play', 'Start/Stopp'], ['sustain', 'Haltepedal (Sustain)'], ['off', 'Nichts']];
 for (const id of ['pedalSustain', 'pedalFoot']) {
   $(id).innerHTML = PEDAL_LABELS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
   $(id).value = cfg[id];
