@@ -845,12 +845,13 @@ function clearAccomp() { accompTimers.forEach(x => clearTimeout(x.id)); accompTi
 // Was noch aussteht, sofort spielen (man war schneller als das Tempo), damit nichts fehlt oder nachklappert
 function flushAccomp() { const rest = accompTimers; accompTimers = []; for (const x of rest) { clearTimeout(x.id); x.play(); } }
 // Töne der anderen Hand von from bis vor to, im Rhythmus ab jetzt
-function scheduleAccomp(from, to) {
-  const msPerBeat = player.msPerBeat(from);
+// Legato: jeder Begleitton klingt etwas in den nächsten hinein, damit es nicht abgehackt wirkt
+const LEGATO_MS = 70;
+function scheduleAccomp(from, to, msPerBeat = player.msPerBeat(from)) {
   const notes = player.song.notes.filter(n => !player.hands.includes(n.hand) && n.t >= from - 1e-6 && n.t < to - 1e-6).sort((a, b) => a.t - b.t);
   for (const n of notes) {
     const delay = (n.t - from) * msPerBeat + (n.t > from ? (Math.random() - 0.5) * 16 : 0);
-    const x = { play: () => { accompTimers = accompTimers.filter(y => y !== x); sound.play(n.pitch, n.dur * msPerBeat, humanVel(n)); } };
+    const x = { play: () => { accompTimers = accompTimers.filter(y => y !== x); sound.play(n.pitch, n.dur * msPerBeat + LEGATO_MS, humanVel(n)); } };
     if (delay <= 1) x.play(); else { x.id = setTimeout(x.play, delay); accompTimers.push(x); }
   }
 }
@@ -861,17 +862,32 @@ function learnClockPos() {
   if (p >= learnClock.to - 1e-6) { learnClock = null; return null; }
   return p;
 }
+// Lernen: Die Begleitung richtet sich nach deinem tatsächlichen Tempo. Spielst du langsamer als eingestellt,
+// spielt sie entsprechend langsamer (statt schnell vorzulaufen und dann zu warten); schneller als eingestellt nie.
+let learnPace = null; // {at, t, ms} letzter Anschlag und geglättete ms pro Viertel
+function paceFor(from) {
+  const now = performance.now(), base = player.msPerBeat(from);
+  if (learnPace && from > learnPace.t + 1e-6) {
+    const measured = (now - learnPace.at) / (from - learnPace.t);
+    // Pausen (länger als 3× so langsam) zählen nicht: da hat man nachgedacht, nicht im Tempo gespielt
+    if (measured < base * 3) learnPace.ms = learnPace.ms ? learnPace.ms * 0.6 + measured * 0.4 : measured;
+  }
+  learnPace = { at: now, t: from, ms: learnPace?.ms ?? null };
+  return Math.max(base, Math.min(base * 2.5, learnPace.ms || base));
+}
 player.addEventListener('step', e => {
   learnClock = null;
   if (player.mode !== 'learn' || !accompOn()) return;
-  learnClock = { from: e.detail.from, to: e.detail.to, t0: performance.now(), msPerBeat: player.msPerBeat(e.detail.from) };
+  const ms = paceFor(e.detail.from);
+  learnClock = { from: e.detail.from, to: e.detail.to, t0: performance.now(), msPerBeat: ms };
   flushAccomp();
-  scheduleAccomp(e.detail.from, e.detail.to);
+  scheduleAccomp(e.detail.from, e.detail.to, ms);
 });
 // Nach einem Sprung (z. B. zum Anfang): Töne der anderen Hand vor dem ersten eigenen Ton gleich vorspielen
 player.addEventListener('seeked', e => {
   clearAccomp();
   learnClock = null;
+  learnPace = null;
   const { from, to } = e.detail;
   if (player.mode !== 'learn' || !accompOn() || !player.song || to - from < 1e-6) return;
   // nicht weiter als bis zum Anfang des Takts mit dem ersten eigenen Ton zurück
@@ -892,7 +908,7 @@ player.addEventListener('change', () => {
   for (const n of player.song.notes) {
     if (n.t <= soundPos || n.t > pos) continue;
     const mine = player.hands.includes(n.hand);
-    if (player.mode === 'listen' ? mine : !mine && accompOn()) sound.play(n.pitch, n.dur * msPerBeat, humanVel(n));
+    if (player.mode === 'listen' ? mine : !mine && accompOn()) sound.play(n.pitch, n.dur * msPerBeat + LEGATO_MS, humanVel(n));
   }
   soundPos = pos;
 });
