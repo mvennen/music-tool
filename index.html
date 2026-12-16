@@ -48,7 +48,7 @@
   </div>
   <label class="tempo">Tempo <input id="tempo" type="range" min="0.3" max="1.2" step="0.05" value="0.7"> <b id="tempoVal">70 %</b></label>
   <button id="play" disabled>Start</button>
-  <button id="start" title="Auch zweimal Stop am Keyboard oder Pos1">Zum Anfang</button>
+  <button id="start" title="Auch Stop am Keyboard (wenn es steht) oder Pos1">Zum Anfang</button>
   <button id="back" title="Auch per Fußschalter, Rewind am Keyboard oder Pfeil links">Takt zurück</button>
   <label class="keysel" title="Ton beim Anhören und für die Hand, die du gerade nicht spielst">Ton <select id="soundSel"></select></label>
 </section>
@@ -61,7 +61,7 @@
 <footer>
   <span id="pos">Takt –</span>
   <span id="stats"></span>
-  <span class="mute">Leertaste: Start/Stopp · ←: Takt zurück · ↑/↓: Stufe · Pedal/Rewind: Takt zurück · 2× Stop/Pos1: zum Anfang · Klick auf eine Note: ab dort weiter</span>
+  <span class="mute">Leertaste: Start/Stopp · ←/→: Takt zurück/vor · ↑/↓: Stufe · SL: ◀◀/▶▶ Takt, Stop 2× = Anfang, Loop = Modus · Klick auf eine Note: ab dort weiter</span>
   <span id="version" class="mute" title="Stand der Seite"></span>
 </footer>
 <dialog id="settingsDlg">

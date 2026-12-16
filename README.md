@@ -5,7 +5,7 @@
 - **Lernen:** wartet, bis du die richtigen Tasten drückst.
 - **Spielen:** läuft im eingestellten Tempo weiter und zählt Treffer.
 - **Pedale:** In den Einstellungen wählbar, was das Pedal in der Buchse „Sustain“ und in der Buchse „Footswitch“ tut: Takt zurück, zum Anfang, Start/Stopp, Haltepedal (der Spieler ignoriert es) oder nichts. Die Footswitch-Buchse wird einmal angelernt.
-- Pfeil links oder Rewind am Keyboard: einen Takt zurück.
+- Tasten am Keyboard: Zurück = Takt zurück, Vor = Takt vor, Stop = anhalten bzw. zum Anfang, Play = Spielen/Anhören starten, Loop = Modus wechseln. Pfeil links: Takt zurück.
 - **Zum Anfang:** Knopf, Pos1 oder zweimal Stop am Keyboard (Stop, wenn es schon steht).
 - Fehlt ein Ton, der zusammen mit anderen angeschlagen werden soll (Akkord), blinkt seine Tasten-LED.
 - Die nächsten Noten leuchten auf der Bildschirm-Klaviatur, auf den Tasten-LEDs (wenn das Keyboard im InControl-Modus ist) und das Display zeigt Titel und Takt.

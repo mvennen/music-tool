@@ -187,11 +187,22 @@ midi.addEventListener('pedal', e => {
   if (down) PEDAL_ACTIONS[action]?.();
 });
 midi.addEventListener('button', e => {
-  if (e.detail.cc === 115) togglePlay();        // Play
-  else if (e.detail.cc === 114) {               // Stop; steht es schon (also zweimal Stop): zum Anfang
+  const cc = e.detail.cc;
+  if (cc === 115) {                     // Play: Spielen bzw. Anhören starten/anhalten, im Lernmodus gibt es nichts abzuspielen
+    if (player.mode === 'learn') midi.notify('Lernmodus', 'Loop: Modus wechseln');
+    else togglePlay();
+  }
+  else if (cc === 114) {                // Stop: läuft es, anhalten, sonst zum Anfang
     if (player.running) player.stop(); else toStart();
   }
-  else if (e.detail.cc === 112) player.back();  // Rewind
+  else if (cc === 112) player.back();   // Zurück: ein Takt zurück
+  else if (cc === 113) player.forward(); // Vor: ein Takt vor
+  else if (cc === 116) {                // Loop: Modus wechseln (Lernen → Spielen → Anhören)
+    const modes = ['learn', 'play', 'listen'], names = { learn: 'Lernen', play: 'Spielen', listen: 'Anhoeren' };
+    const next = modes[(modes.indexOf(player.mode) + 1) % modes.length];
+    document.querySelector(`[data-mode="${next}"]`).click();
+    midi.notify('Modus', names[next]);
+  }
 });
 
 player.addEventListener('wrong', e => {
@@ -227,6 +238,7 @@ addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
   if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
   if (e.code === 'ArrowLeft') { e.preventDefault(); player.back(); }
+  if (e.code === 'ArrowRight') { e.preventDefault(); player.forward(); }
   if (e.code === 'Home') { e.preventDefault(); toStart(); }
   if (e.code === 'ArrowUp') { e.preventDefault(); setLevel(levelIdx + 1); }
   if (e.code === 'ArrowDown') { e.preventDefault(); setLevel(levelIdx - 1); }
