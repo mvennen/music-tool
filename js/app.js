@@ -836,6 +836,8 @@ function humanVel(n) {
 }
 const accompOn = () => cfg.accomp !== false && player.hands.length < 2;
 $('accomp').checked = cfg.accomp !== false;
+$('followPace').checked = !!cfg.followPace;
+$('followPace').onchange = e => { cfg = settings.set({ followPace: e.target.checked }); learnPace = null; };
 $('accomp').onchange = e => { cfg = settings.set({ accomp: e.target.checked }); if (!e.target.checked) clearAccomp(); };
 
 // Lernen: hat man einen Schritt geschafft, spielt der Computer die Töne der anderen Hand bis zum nächsten Schritt,
@@ -873,6 +875,7 @@ function paceFor(from) {
     if (measured < base * 3) learnPace.ms = learnPace.ms ? learnPace.ms * 0.6 + measured * 0.4 : measured;
   }
   learnPace = { at: now, t: from, ms: learnPace?.ms ?? null };
+  if (!cfg.followPace) return base; // Standard: eingestelltes Tempo wie beim Anhören
   return Math.max(base, Math.min(base * 2.5, learnPace.ms || base));
 }
 player.addEventListener('step', e => {
