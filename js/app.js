@@ -1,4 +1,4 @@
-import { Midi, COLORS, LEVELS, ledColor } from './midi.js';
+import { Midi, COLORS, LEVELS, ledColor, PAD_LED, PADS_UP_LED, PADS_DOWN_LED } from './midi.js';
 import { settings, progress, library, accuracy, songPrefs } from './storage.js';
 import { measureOf, songLength } from './song.js';
 import { Player } from './player.js';
@@ -42,8 +42,10 @@ function openPackage(p) {
   showLevel(false);
   marks = [];
   fillMarks();
+  syncPads();
   const title = pkg.title;
-  library.entry(title).then(e => { if (pkg?.title === title) { marks = e?.marks || []; fillMarks(); } }).catch(() => {});
+  pads = {};
+  library.entry(title).then(e => { if (pkg?.title === title) { marks = e?.marks || []; pads = e?.pads || {}; fillMarks(); syncPads(); } }).catch(() => {});
 }
 
 // ---------- Sprungmarken: Taktanfänge, gespeichert mit dem Lied in „Meine Lieder“ ----------
@@ -64,10 +66,64 @@ function toggleMark() {
   if (!pkg || !player.song) return;
   const m = curMeasure();
   marks = marks.includes(m) ? marks.filter(x => x !== m) : [...marks, m].sort((a, b) => a - b);
-  fillMarks();
-  library.setMeta(pkg.title, { marks }, pkg);
+  if (!marks.includes(m)) pads = Object.fromEntries(Object.entries(pads).filter(([, v]) => v !== m));
+  fillMarks(); syncPads();
+  library.setMeta(pkg.title, { marks, pads }, pkg);
   midi.notify(marks.includes(m) ? 'Marke gesetzt' : 'Marke entfernt', `Takt ${m + 1}`);
 }
+// ---------- Pads am SL: 16 Speicherplätze für Sprungmarken je Bank, Bänke mit Pads hoch/runter ----------
+// Kurz drücken: zur Marke springen. Länger als 3 Sekunden halten: Marke auf den aktuellen Takt setzen.
+let pads = {};   // Platz (Bank*16 + Pad) -> Takt-Index, gespeichert mit dem Lied
+let padBank = 0;
+const PAD_BANKS = 8, PAD_HOLD_MS = 3000;
+const padHeld = new Map(); // Pad -> { timer, set }
+function syncPads() {
+  const cur = player.song ? curMeasure() : -1;
+  // Aktueller Abschnitt: die letzte belegte Marke, die nicht hinter dem aktuellen Takt liegt
+  let active = -1;
+  for (let i = 0; i < 16; i++) { const m = pads[padBank * 16 + i]; if (m != null && m <= cur && (active < 0 || m >= pads[padBank * 16 + active])) active = i; }
+  for (let i = 0; i < 16; i++) {
+    const m = pads[padBank * 16 + i];
+    const col = padHeld.get(i)?.set ? [127, 127, 127] : m == null ? [0, 0, 0] : i === active ? [20, 127, 120] : [4, 30, 32];
+    midi.rgbLed(PAD_LED + i, col);
+  }
+  midi.rgbLed(PADS_UP_LED, padBank > 0 ? [60, 60, 60] : [0, 0, 0]);
+  midi.rgbLed(PADS_DOWN_LED, padBank < PAD_BANKS - 1 ? [60, 60, 60] : [0, 0, 0]);
+}
+function setPad(i) {
+  if (!pkg || !player.song) return;
+  const m = curMeasure();
+  pads = { ...pads, [padBank * 16 + i]: m };
+  if (!marks.includes(m)) { marks = [...marks, m].sort((a, b) => a - b); fillMarks(); }
+  library.setMeta(pkg.title, { marks, pads }, pkg);
+  midi.notify(`Pad ${i + 1} gespeichert`, `Takt ${m + 1}`);
+}
+midi.addEventListener('pad', e => {
+  const { pad, down } = e.detail;
+  if (pad < 0) return;
+  if (down) {
+    if (padHeld.has(pad)) return;
+    const h = { set: false, timer: setTimeout(() => { h.set = true; setPad(pad); syncPads(); }, PAD_HOLD_MS) };
+    padHeld.set(pad, h);
+    return;
+  }
+  const h = padHeld.get(pad);
+  if (!h) return;
+  clearTimeout(h.timer); padHeld.delete(pad);
+  if (!h.set) {
+    const m = pads[padBank * 16 + pad];
+    if (m == null) midi.notify(`Pad ${pad + 1} ist leer`, '3s halten: setzen');
+    else { gotoMeasure(m); midi.notify(`Pad ${pad + 1}`, `Takt ${m + 1}`); }
+  }
+  syncPads();
+});
+function padBankStep(d) {
+  const b = Math.max(0, Math.min(PAD_BANKS - 1, padBank + d));
+  if (b === padBank) return;
+  padBank = b; syncPads();
+  midi.notify(`Pad-Bank ${b + 1}`, `Plaetze ${b * 16 + 1}-${b * 16 + 16}`);
+}
+
 function gotoMeasure(m) { if (player.song) player.seek(m * player.song.beatsPerMeasure); }
 // Zur Marke davor: steht man genau am Anfang eines markierten Takts, zur Marke davor; ohne Marke zum Anfang
 // Einmal treten: zurück zur letzten Marke (Anfang dieses Abschnitts).
@@ -246,6 +302,8 @@ midi.addEventListener('button', e => {
   }
   else if (cc === 112) player.back();   // Zurück: ein Takt zurück
   else if (cc === 113) player.forward(); // Vor: ein Takt vor
+  else if (cc === 85) padBankStep(-1); // Pads hoch: Bank davor
+  else if (cc === 86) padBankStep(1);  // Pads runter: nächste Bank
   else if (cc === 116) {                // Loop: Modus wechseln (Lernen → Spielen → Anhören)
     const modes = ['learn', 'play', 'listen'], names = { learn: 'Lernen', play: 'Spielen', listen: 'Anhoeren' };
     const next = modes[(modes.indexOf(player.mode) + 1) % modes.length];
@@ -347,6 +405,7 @@ function wrap9(t) {
 function update() {
   if (!player.song) return;
   syncMarkBtn();
+  syncPads();
   syncLeds();
   const m = measureOf(player.song, player.pos) + 1;
   $('pos').textContent = `Takt ${m}`;
@@ -382,7 +441,7 @@ function syncHandScreens() {
   }
 }
 
-addEventListener('pagehide', () => { midi.clearKeyLeds(); midi.setLightGuide(false); });
+addEventListener('pagehide', () => { midi.clearKeyLeds(); midi.setLightGuide(false); for (let i = 0; i < 16; i++) midi.rgbLed(PAD_LED + i, [0, 0, 0]); });
 
 (function loop() {
   view.draw(player);
@@ -619,6 +678,7 @@ function fillSoundSel() {
 }
 $('soundSel').onchange = e => { cfg = settings.set({ soundOut: e.target.value }); fillSoundSel(); };
 midi.addEventListener('ports', fillSoundSel);
+midi.addEventListener('ports', () => syncPads());
 fillSoundSel();
 
 let soundPos = null;

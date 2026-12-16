@@ -1,5 +1,8 @@
 // MIDI-Anbindung für das Novation SL MkIII (Web MIDI in Chrome)
 const HDR = [0xF0, 0x00, 0x20, 0x29, 0x02, 0x0A, 0x01];
+// Noten der 16 Pads im InControl-Modus: obere Reihe 96-103, untere 112-119
+export const PAD_NOTES = [96, 97, 98, 99, 100, 101, 102, 103, 112, 113, 114, 115, 116, 117, 118, 119];
+export const PAD_LED = 38, PADS_UP_LED = 0, PADS_DOWN_LED = 1;
 
 export class Midi extends EventTarget {
   constructor() {
@@ -60,7 +63,7 @@ export class Midi extends EventTarget {
     const changed = (out?.id ?? null) !== this.outId;
     if (changed) this.log('InControl-Ausgang', out ? `"${out.name}" (${out.id})` : 'weg');
     this.inControl = out; this.outId = out?.id ?? null;
-    if (changed && out) { this.setLightGuide(true); this.setupScreens(); }
+    if (changed && out) { this._ledCache = {}; this.setLightGuide(true); this.setupScreens(); }
     this.dispatchEvent(new CustomEvent('ports', { detail: { inputs: this.ports, sl: !!out, changed } }));
   }
 
@@ -75,6 +78,9 @@ export class Midi extends EventTarget {
     } else if (type === 0xB0 && !fromInControl) {
       // Pedale: Sustain-Buchse sendet CC64, die Footswitch-Buchse eine Nummer, die der Spieler anlernt
       this.#pedal(String(a), b);
+    } else if ((type === 0x90 || type === 0x80) && fromInControl && PAD_NOTES.includes(a)) {
+      // Die 16 Pads (InControl-Port) sind Speicherplätze für Sprungmarken, keine Töne
+      this.dispatchEvent(new CustomEvent('pad', { detail: { pad: PAD_NOTES.indexOf(a), down: type === 0x90 && b > 0 } }));
     } else if (type === 0xB0 && fromInControl) {
       // Knöpfe im InControl-Modus (z. B. Transport) als Bedienelemente
       if (b > 0) this.dispatchEvent(new CustomEvent('button', { detail: { cc: a } }));
@@ -98,6 +104,16 @@ export class Midi extends EventTarget {
     this.sent.push(`${(performance.now() / 1000).toFixed(2)} ${bytes.length > 8 ? bytes.slice(0, 8).map(b => b.toString(16)).join(' ') + ' …' : bytes.map(b => b.toString(16)).join(' ')}`);
     if (this.sent.length > 400) this.sent.splice(0, this.sent.length - 400);
     try { this.inControl.send(bytes); } catch (e) { this.log('Sendefehler', e.message); console.warn('MIDI senden fehlgeschlagen', e); }
+  }
+
+  // RGB-LED per SysEx (LED-Index laut Programmer's Guide: Pads 38-53, Pads hoch/runter 0/1), Werte 0-127
+  rgbLed(id, [r, g, b], behaviour = 1) {
+    if (!this.sysex) return;
+    this._ledCache ??= {};
+    const key = `${r},${g},${b},${behaviour}`;
+    if (this._ledCache[id] === key) return;
+    this._ledCache[id] = key;
+    this.#send([...HDR, 0x03, id, behaviour, r & 127, g & 127, b & 127, 0xF7]);
   }
 
   // Tasten-LEDs freischalten: ohne diesen Befehl ignoriert das Keyboard die LED-Noten
