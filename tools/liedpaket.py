@@ -3,6 +3,8 @@
 Schreibweise je Takt und Hand, durch Leerzeichen getrennt:
   C5/4      Ton und Dauer in Sechzehnteln (1 = Sechzehntel, 2 = Achtel, 4 = Viertel, 6 = punktierte Viertel, 8 = Halbe, 16 = Ganze)
   Eb5/2.    b = erniedrigt, # = erhöht; Punkt am Ende = staccato, Minus = tenuto
+  C5/2(     Bogen beginnt, ) Bogen endet; [ und ] für einen zweiten Bogen gleichzeitig (z. B. Phrasenbogen)
+  C5/4~     Haltebogen zum nächsten gleichen Ton
   C3+E3+G3/8  Akkord
   r/4       Pause
 Aufruf: python3 tools/liedpaket.py songs/ode-an-die-freude.json   (baut das Beispiellied)
@@ -24,6 +26,9 @@ def parse_pitch(p):
 
 
 def note_xml(tok, staff, voice):
+    marks = ''
+    while tok and tok[-1] in '()[]~':
+        marks, tok = tok[-1] + marks, tok[:-1]
     art = ''
     if tok.endswith('.'): art, tok = 'staccato', tok[:-1]
     elif tok.endswith('-'): art, tok = 'tenuto', tok[:-1]
@@ -38,11 +43,58 @@ def note_xml(tok, staff, voice):
         else:
             s, a, o = parse_pitch(p)
             x += f'<pitch><step>{s}</step>' + (f'<alter>{a}</alter>' if a else '') + f'<octave>{o}</octave></pitch>'
-        x += f'<duration>{dur}</duration><voice>{voice}</voice><type>{typ}</type>' + '<dot/>' * dots + f'<staff>{staff}</staff>'
-        if art and p != 'r' and i == 0:
-            x += f'<notations><articulations><{art}/></articulations></notations>'
+        x += f'<duration>{dur}</duration>'
+        if '~' in marks and p != 'r':
+            x += '<tie type="start"/>'
+        x += f'<voice>{voice}</voice><type>{typ}</type>' + '<dot/>' * dots + f'<staff>{staff}</staff>'
+        nota = ''
+        if p != 'r' and i == 0:
+            if '~' in marks:
+                nota += '<tied type="start"/>'
+            for c, kind, num in (('(', 'start', 1), (')', 'stop', 1), ('[', 'start', 2), (']', 'stop', 2)):
+                if c in marks:
+                    nota += f'<slur type="{kind}" number="{num}"' + (' placement="above"' if staff == 1 and kind == 'start' else '') + '/>'
+            if art:
+                nota += f'<articulations><{art}/></articulations>'
+        if nota:
+            x += f'<notations>{nota}</notations>'
         out.append(x + '</note>')
     return ''.join(out), dur
+
+
+def tie_stops(xml):
+    """Setzt zu jedem Haltebogen-Anfang (~) das Ende beim nächsten Ton gleicher Höhe im selben System."""
+    import re
+    out, last, open_ = [], 0, set()
+    for m in re.finditer(r'<note>(?:(?!</note>).)*</note>', xml, re.S):
+        n = m.group(0)
+        pm, st = re.search(r'<pitch>.*?</pitch>', n), re.search(r'<staff>(\d)</staff>', n)
+        if pm and st:
+            key = (st.group(1), pm.group(0))
+            if key in open_:
+                open_.discard(key)
+                n = n.replace('</duration>', '</duration><tie type="stop"/>', 1)
+                n = (n.replace('<notations>', '<notations><tied type="stop"/>', 1) if '<notations>' in n
+                     else n.replace('</note>', '<notations><tied type="stop"/></notations></note>'))
+            if '<tie type="start"/>' in m.group(0):
+                open_.add(key)
+        out.append(xml[last:m.start()] + n)
+        last = m.end()
+    return ''.join(out) + xml[last:]
+
+
+DYN = ('ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff')
+
+
+def dyn_xml(pos, kind, full):
+    """Dynamik am Taktanfang einfügen; pos = Abstand in Sechzehnteln. kind: p, mf, … oder cresc/dim (Gabel bis Taktende)."""
+    off = f'<offset>{pos}</offset>' if pos else ''
+    if kind in DYN:
+        return (f'<direction placement="below"><direction-type><dynamics><{kind}/></dynamics></direction-type>{off}'
+                f'<staff>1</staff></direction>')
+    typ = 'crescendo' if kind == 'cresc' else 'diminuendo'
+    return (f'<direction placement="below"><direction-type><wedge type="{typ}"/></direction-type>{off}<staff>1</staff></direction>'
+            f'<direction placement="below"><direction-type><wedge type="stop"/></direction-type><offset>{full - 1}</offset><staff>1</staff></direction>')
 
 
 def _step_alter(s):
@@ -63,9 +115,10 @@ def harmony_xml(sym):
     return f'<harmony>{x}<kind text="{escape(rest)}">{KINDS.get(rest, "major")}</kind>{bass}</harmony>'
 
 
-def build(measures, chords, *, title, composer, fifths, mode, bpm, tempo_word='', beats=4, changes=None):
+def build(measures, chords, *, title, composer, fifths, mode, bpm, tempo_word='', beats=4, changes=None, dynamics=None):
     """measures: Liste von (rechts, links oder None); chords: je Takt Liste von (Sechzehntel, Symbol);
-    changes: optional {Taktindex: dict(fifths, mode, bpm, word, mark)} für Tonart-, Tempo- und Teilwechsel ab Takt 2"""
+    changes: optional {Taktindex: dict(fifths, mode, bpm, word, mark)} für Tonart-, Tempo- und Teilwechsel ab Takt 2
+    dynamics: optional {Taktindex: [(Sechzehntel, 'p'|'mf'|…|'cresc'|'dim')]}"""
     full = beats * 4
     out = []
     changes = changes or {}
@@ -93,6 +146,8 @@ def build(measures, chords, *, title, composer, fifths, mode, bpm, tempo_word=''
                 x += ('<direction placement="above"><direction-type><words font-weight="bold">'
                       f'{escape(c.get("word") or " ")}</words></direction-type>'
                       + (f'<sound tempo="{c["bpm"]}"/>' if c.get('bpm') else '') + '</direction>')
+        for pos, kind in (dynamics or {}).get(mi, []):
+            x += dyn_xml(pos, kind, full)
         ch, pos = dict(chords[mi]), 0
         for tok in rh.split():
             if pos in ch:
@@ -114,7 +169,7 @@ def build(measures, chords, *, title, composer, fifths, mode, bpm, tempo_word=''
         if mi == len(measures) - 1:
             x += '<barline location="right"><bar-style>light-heavy</bar-style></barline>'
         out.append(x + '</measure>')
-    return ('<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0">'
+    return tie_stops('<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0">'
             f'<work><work-title>{escape(title)}</work-title></work>'
             f'<identification><creator type="composer">{escape(composer)}</creator></identification>'
             '<part-list><score-part id="P1"><part-name>Klavier</part-name></score-part></part-list>'
