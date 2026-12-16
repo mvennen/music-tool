@@ -77,20 +77,57 @@ async function migrate(d) {
   localStorage.removeItem(KEY + 'library');
 }
 
+// Ältere Einträge hatten nur ein Paket: als Version 1 ansehen
+function withVersions(e) {
+  if (!e) return null;
+  if (e.versions?.length) return e;
+  return { ...e, versions: [{ id: 1, pkg: e.pkg, added: e.added }], active: 1 };
+}
+
 export const library = {
   async all() {
     const list = await tx(await db(), 'readonly', st => st.getAll());
-    return (list || []).sort((a, b) => (b.opened || '').localeCompare(a.opened || ''));
+    return (list || []).map(withVersions).sort((a, b) => (b.opened || '').localeCompare(a.opened || ''));
   },
   async get(title) { return (await tx(await db(), 'readonly', st => st.get(title)))?.pkg || null; },
+  // Neues Lied speichern. Gibt es den Titel schon mit anderem Inhalt, wird es eine neue Version und aktiv;
+  // Marken, Buch und Statistik bleiben am Lied. Gibt ein Objekt {version, isNew} zurück.
   async put(pkg) {
     const d = await db();
-    const old = await tx(d, 'readonly', st => st.get(pkg.title));
+    const old = withVersions(await tx(d, 'readonly', st => st.get(pkg.title)));
     const now = new Date().toISOString();
-    // Marken und Buch bleiben erhalten, wenn ein Lied mit gleichem Titel neu geladen wird
-    await tx(d, 'readwrite', st => st.put({ ...old, title: pkg.title, pkg, added: old?.added || now, opened: now }));
+    const json = JSON.stringify(pkg);
+    const same = old?.versions.find(v => JSON.stringify(v.pkg) === json);
+    const versions = old ? [...old.versions] : [];
+    let v = same;
+    if (!v) { v = { id: versions.reduce((m, x) => Math.max(m, x.id), 0) + 1, pkg, added: now }; versions.push(v); }
+    await tx(d, 'readwrite', st => st.put({ ...old, title: pkg.title, pkg: v.pkg, versions, active: v.id, added: old?.added || now, opened: now }));
+    return { version: v.id, isNew: !same, count: versions.length };
   },
-  async entry(title) { return (await tx(await db(), 'readonly', st => st.get(title))) || null; },
+  // Aktive Version wählen
+  async setActive(title, id) {
+    const d = await db();
+    const e = withVersions(await tx(d, 'readonly', st => st.get(title)));
+    const v = e?.versions.find(x => x.id === id);
+    if (!v) return null;
+    await tx(d, 'readwrite', st => st.put({ ...e, pkg: v.pkg, active: id }));
+    return v.pkg;
+  },
+  // Version löschen (nicht die aktive)
+  async removeVersion(title, id) {
+    const d = await db();
+    const e = withVersions(await tx(d, 'readonly', st => st.get(title)));
+    if (!e || e.active === id || e.versions.length < 2) return;
+    await tx(d, 'readwrite', st => st.put({ ...e, versions: e.versions.filter(x => x.id !== id) }));
+  },
+  // Notiz zu einer Version (z. B. „Scan vom 16.12., Bögen korrigiert“)
+  async noteVersion(title, id, note) {
+    const d = await db();
+    const e = withVersions(await tx(d, 'readonly', st => st.get(title)));
+    if (!e) return;
+    await tx(d, 'readwrite', st => st.put({ ...e, versions: e.versions.map(x => (x.id === id ? { ...x, note } : x)) }));
+  },
+  async entry(title) { return withVersions(await tx(await db(), 'readonly', st => st.get(title))); },
   // Zusatzangaben zum Lied (marks, book) speichern; gibt es das Lied noch nicht in der Ablage, wird pkg mit abgelegt
   async setMeta(title, patch, pkg = null) {
     const d = await db();
@@ -140,6 +177,57 @@ export const bookShelf = {
     await moveSongs(d, name, null);
   },
 };
+
+// ---------- Ganzes Liederbuch als Datei: Lieder mit allen Versionen, Marken, Bücher mit Cover, Erfolge, Einstellungen je Lied ----------
+export async function exportAll() {
+  const d = await db();
+  const songs = ((await tx(d, 'readonly', st => st.getAll())) || []).map(withVersions);
+  const books = (await tx(d, 'readonly', st => st.getAll(), BOOKS)) || [];
+  return { format: 'musiktool-liederbuch', version: 1, exported: new Date().toISOString(),
+    songs, books, progress: read('progress', {}), songPrefs: read('songPrefs', {}) };
+}
+
+// Einlesen und mit dem Vorhandenen zusammenführen: nichts geht verloren. Versionen werden nach Inhalt
+// zusammengelegt, Marken/Pads/Buch nur übernommen, wo hier noch nichts steht. Gibt eine kurze Zählung zurück.
+export async function importAll(data) {
+  if (data?.format !== 'musiktool-liederbuch') throw new Error('Das ist keine Liederbuch-Datei des Musik Tools.');
+  const d = await db();
+  let songsNew = 0, versionsNew = 0, booksNew = 0;
+  for (const raw of data.songs || []) {
+    const inc = withVersions(raw);
+    if (!inc?.title) continue;
+    const here = withVersions(await tx(d, 'readonly', st => st.get(inc.title)));
+    if (!here) { await tx(d, 'readwrite', st => st.put(inc)); songsNew++; versionsNew += inc.versions.length; continue; }
+    const versions = [...here.versions];
+    let next = versions.reduce((m, x) => Math.max(m, x.id), 0) + 1;
+    for (const v of inc.versions) {
+      const json = JSON.stringify(v.pkg);
+      if (versions.some(x => JSON.stringify(x.pkg) === json)) continue;
+      versions.push({ ...v, id: next++ }); versionsNew++;
+    }
+    await tx(d, 'readwrite', st => st.put({
+      ...inc, ...here, versions,
+      marks: here.marks?.length ? here.marks : inc.marks, pads: here.pads && Object.keys(here.pads).length ? here.pads : inc.pads,
+      book: here.book || inc.book || null,
+    }));
+  }
+  for (const b of data.books || []) {
+    if (!b?.name) continue;
+    const here = await tx(d, 'readonly', st => st.get(b.name), BOOKS);
+    if (!here) { await tx(d, 'readwrite', st => st.put(b), BOOKS); booksNew++; }
+    else await tx(d, 'readwrite', st => st.put({ ...b, ...here, info: here.info || b.info, cover: here.cover || b.cover }), BOOKS);
+  }
+  const prog = read('progress', {});
+  for (const [t, runs] of Object.entries(data.progress || {})) {
+    const have = new Set((prog[t] || []).map(r => r.date));
+    prog[t] = [...(prog[t] || []), ...runs.filter(r => !have.has(r.date))].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  }
+  write('progress', prog);
+  const prefs = read('songPrefs', {});
+  for (const [t, p] of Object.entries(data.songPrefs || {})) prefs[t] = { ...p, ...prefs[t] };
+  write('songPrefs', prefs);
+  return { songsNew, versionsNew, booksNew };
+}
 
 // Gewählte Stufe und Tonart je Lied
 export const songPrefs = {
