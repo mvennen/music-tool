@@ -36,6 +36,12 @@ export class Midi extends EventTarget {
     if (this.diag.length > 300) this.diag.splice(0, this.diag.length - 300);
   }
 
+  // Ausgänge für den Ton (nicht der InControl-Port, der steuert nur Lichter und Displays)
+  get outputs() {
+    if (!this.access) return [];
+    return [...this.access.outputs.values()].filter(o => o.state === 'connected' && !/incontrol/i.test(o.name));
+  }
+
   get ports() {
     if (!this.access) return [];
     return [...this.access.inputs.values()].filter(p => p.state === 'connected').map(p => p.name);

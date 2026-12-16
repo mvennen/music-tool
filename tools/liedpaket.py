@@ -11,7 +11,8 @@ import json, sys
 from xml.sax.saxutils import escape
 
 TYPES = {1: ('16th', 0), 2: ('eighth', 0), 3: ('eighth', 1), 4: ('quarter', 0), 6: ('quarter', 1), 8: ('half', 0), 12: ('half', 1), 16: ('whole', 0)}
-KINDS = {'': 'major', 'm': 'minor', '7': 'dominant', 'maj7': 'major-seventh', 'm7': 'minor-seventh'}
+KINDS = {'': 'major', 'm': 'minor', '7': 'dominant', 'maj7': 'major-seventh', 'm7': 'minor-seventh',
+         'sus4': 'suspended-fourth', '7sus4': 'dominant', 'maj7(9)': 'major-ninth', 'dim': 'diminished', '6': 'major-sixth'}
 
 
 def parse_pitch(p):
@@ -44,19 +45,30 @@ def note_xml(tok, staff, voice):
     return ''.join(out), dur
 
 
+def _step_alter(s):
+    return s[0], (-1 if s[1:2] == 'b' else 1 if s[1:2] == '#' else 0)
+
+
 def harmony_xml(sym):
+    bass = ''
+    if '/' in sym:
+        sym, b = sym.split('/')
+        bs, ba = _step_alter(b)
+        bass = f'<bass><bass-step>{bs}</bass-step>' + (f'<bass-alter>{ba}</bass-alter>' if ba else '') + '</bass>'
     root, rest = sym[0], sym[1:]
     alter = 0
     if rest[:1] in ('b', '#'):
         alter, rest = (-1 if rest[0] == 'b' else 1), rest[1:]
     x = f'<root><root-step>{root}</root-step>' + (f'<root-alter>{alter}</root-alter>' if alter else '') + '</root>'
-    return f'<harmony>{x}<kind text="{escape(rest)}">{KINDS.get(rest, "major")}</kind></harmony>'
+    return f'<harmony>{x}<kind text="{escape(rest)}">{KINDS.get(rest, "major")}</kind>{bass}</harmony>'
 
 
-def build(measures, chords, *, title, composer, fifths, mode, bpm, tempo_word='', beats=4):
-    """measures: Liste von (rechts, links oder None); chords: je Takt Liste von (Sechzehntel, Symbol)"""
+def build(measures, chords, *, title, composer, fifths, mode, bpm, tempo_word='', beats=4, changes=None):
+    """measures: Liste von (rechts, links oder None); chords: je Takt Liste von (Sechzehntel, Symbol);
+    changes: optional {Taktindex: dict(fifths, mode, bpm, word, mark)} für Tonart-, Tempo- und Teilwechsel ab Takt 2"""
     full = beats * 4
     out = []
+    changes = changes or {}
     for mi, (rh, lh) in enumerate(measures):
         x = f'<measure number="{mi + 1}">'
         if mi == 0:
@@ -65,6 +77,22 @@ def build(measures, chords, *, title, composer, fifths, mode, bpm, tempo_word=''
                   '<clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>'
                   '<direction placement="above"><direction-type><words font-weight="bold">'
                   f'{escape(tempo_word or " ")}</words></direction-type><sound tempo="{bpm}"/></direction>')
+        elif mi in changes:
+            c = changes[mi]
+            if 'fifths' in c or 'clef2' in c:
+                x += '<attributes>'
+                if 'fifths' in c:
+                    x += f'<key><fifths>{c["fifths"]}</fifths><mode>{c.get("mode", "major")}</mode></key>'
+                if 'clef2' in c:
+                    x += '<clef number="2">' + ('<sign>G</sign><line>2</line>' if c['clef2'] == 'G' else '<sign>F</sign><line>4</line>') + '</clef>'
+                x += '</attributes>'
+            if c.get('mark'):
+                x += ('<direction placement="above"><direction-type><rehearsal enclosure="square">'
+                      f'{escape(c["mark"])}</rehearsal></direction-type></direction>')
+            if c.get('word') or c.get('bpm'):
+                x += ('<direction placement="above"><direction-type><words font-weight="bold">'
+                      f'{escape(c.get("word") or " ")}</words></direction-type>'
+                      + (f'<sound tempo="{c["bpm"]}"/>' if c.get('bpm') else '') + '</direction>')
         ch, pos = dict(chords[mi]), 0
         for tok in rh.split():
             if pos in ch:
@@ -97,7 +125,7 @@ def package(meta, order, chords, levels, **opts):
     """levels: Liste von (Nummer, Name, Beschreibung, rechts{}, links{} oder None)"""
     res = dict(format='musiktool-lied', version=2, **meta, levels=[])
     for n, name, desc, rh, lh in levels:
-        ms = [(rh[k], lh[k] if lh else None) for k in order]
+        ms = [(rh[k], lh[k] if lh and lh.get(k) else None) for k in order]
         xml = build(ms, chords, title=meta['title'], composer=meta.get('composer', ''), bpm=meta['bpm'], **opts)
         res['levels'].append({'level': n, 'name': name, 'description': desc, 'musicxml': xml})
     return res

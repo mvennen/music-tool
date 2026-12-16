@@ -12,6 +12,9 @@ export class SheetView {
     this.xml = null;
     this.ready = false;
     this.visible = false;
+    this.targets = [];  // [{el, t}] Notenköpfe für den Klick
+    this.onSeek = null; // Klick ins Notenblatt: onSeek(t in Vierteln)
+    el.addEventListener('click', e => this.#click(e));
   }
 
   #create() {
@@ -52,7 +55,7 @@ export class SheetView {
 
   // Nach jedem Rendern: Zuordnung Zeit/Tonhöhe -> Notenkopf und Cursor-Stopps neu aufbauen
   #index() {
-    this.byTime.clear(); this.colored = []; this.at = -1; this.stops = [];
+    this.byTime.clear(); this.colored = []; this.at = -1; this.stops = []; this.targets = [];
     const sheet = this.osmd.GraphicSheet;
     for (const row of sheet?.MeasureList || []) for (const m of row) {
       if (!m) continue;
@@ -63,6 +66,8 @@ export class SheetView {
         const key = t + '|' + (n.halfTone + 12);
         if (!this.byTime.has(key)) this.byTime.set(key, []);
         this.byTime.get(key).push(gn);
+        const el = gn.getSVGGElement?.();
+        if (el) this.targets.push({ el, t });
       }
     }
     const c = this.osmd.cursor;
@@ -94,6 +99,21 @@ export class SheetView {
     for (const g of this.colored) if (!want.has(g)) g.setColor('#000000', { applyToStem: true, applyToFlag: true, applyToModifiers: true });
     for (const [g, col] of want) g.setColor(col, { applyToStem: true, applyToFlag: true, applyToModifiers: true });
     this.colored = [...want.keys()];
+  }
+
+  // Klick: die nächste Note suchen, waagerecht genau, senkrecht nur im selben Notensystem
+  #click(e) {
+    if (!this.onSeek || !this.targets.length) return;
+    let best = null, bestD = Infinity;
+    for (const x of this.targets) {
+      const r = x.el.getBoundingClientRect();
+      if (!r.width && !r.height) continue;
+      const dx = Math.max(r.left - e.clientX, 0, e.clientX - r.right);
+      const dy = Math.max(r.top - e.clientY, 0, e.clientY - r.bottom);
+      const d = dx + 4 * dy;
+      if (d < bestD || (d === bestD && x.t < best.t)) { best = x; bestD = d; }
+    }
+    if (best && bestD < 400) this.onSeek(best.t);
   }
 
   #notesOf(n) { return this.byTime.get(+n.t.toFixed(4) + '|' + n.pitch) || []; }

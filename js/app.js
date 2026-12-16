@@ -7,7 +7,8 @@ import { SheetView } from './sheet.js';
 import { addFingering } from './fingering.js';
 import { noteName } from './song.js';
 import { toPackage, levelSong, checkPackage, KEY_RANGE } from './songfile.js';
-import { keyOptions } from './transpose.js';
+import { keyOptions, registerOptions } from './transpose.js';
+import { Sound } from './sound.js';
 
 const $ = id => document.getElementById(id);
 const midi = new Midi();
@@ -21,15 +22,17 @@ document.querySelectorAll('[data-mode]').forEach(x => x.classList.toggle('on', x
 document.querySelectorAll('[data-hands]').forEach(x => x.classList.toggle('on', x.dataset.hands === cfg.hands));
 
 // ---------- Lied laden ----------
-// pkg: Lied-Paket mit Stufen (songfile.js); levelIdx: Index in pkg.levels; keyIdx: Index in keyOpts
-let pkg = null, levelIdx = 0, keyOpts = [], keyIdx = 0;
+// pkg: Lied-Paket mit Stufen (songfile.js); levelIdx: Index in pkg.levels; keyIdx: Index in keyOpts;
+// regOpts/regIdx: Lagen (Oktaven pro Hand), passend zur gewählten Tonart
+let pkg = null, levelIdx = 0, keyOpts = [], keyIdx = 0, regOpts = [], regIdx = 0, pkgSongs = [];
 
 function openPackage(p) {
   pkg = p;
   const prefs = songPrefs.get(pkg.title) || {};
-  const songs = pkg.levels.map(l => levelSong(pkg, l.level));
-  keyOpts = songs.length ? keyOptions(songs, KEY_RANGE) : [];
+  pkgSongs = pkg.levels.map(l => levelSong(pkg, l.level));
+  keyOpts = pkgSongs.length ? keyOptions(pkgSongs, KEY_RANGE) : [];
   keyIdx = Math.max(0, keyOpts.findIndex(o => o.semis === prefs.semis && o.steps === prefs.steps));
+  fillRegisters(prefs);
   levelIdx = Math.max(0, pkg.levels.findIndex(l => l.level === prefs.level)); // ohne Vorgabe: leichteste Stufe
   cfg = settings.set({ lastSong: pkg.title });
   fillLevelControls();
@@ -41,14 +44,40 @@ function fillLevelControls() {
   $('levelBox').hidden = n < 2;
   $('level').max = Math.max(0, n - 1); $('level').value = levelIdx;
   $('keyBox').hidden = keyOpts.length < 2;
-  $('keySel').innerHTML = keyOpts.map((o, i) => `<option value="${i}">${esc(o.label)} (${o.signature}${o.original ? ', Original' : ''}, ${o.black} % schwarze Tasten)</option>`).join('');
+  const opt = i => {
+    const o = keyOpts[i];
+    const move = o.semis ? `, ${Math.abs(o.semis)} ${Math.abs(o.semis) === 1 ? "Halbton" : "Halbtöne"} ${o.semis > 0 ? 'höher' : 'tiefer'}` : '';
+    return `<option value="${i}">${esc(o.label)} (${o.signature}${o.original ? ', Original' : move}, ${o.black} % schwarze Tasten)</option>`;
+  };
+  const idx = keyOpts.map((_, i) => i);
+  const easier = idx.filter(i => keyOpts[i].easier), rest = idx.filter(i => i && !keyOpts[i].easier);
+  $('keySel').innerHTML = opt(0)
+    + (easier.length ? `<optgroup label="Leichter: weniger schwarze Tasten">${easier.map(opt).join('')}</optgroup>` : '')
+    + (rest.length ? `<optgroup label="Weitere Tonarten">${rest.map(opt).join('')}</optgroup>` : '');
   $('keySel').value = keyIdx;
+  fillRegisterSelect();
+}
+
+// Lagen neu berechnen, wenn sich die Tonart ändert; die gewählte Lage bleibt, wenn sie noch passt
+function fillRegisters(prefs = {}) {
+  const semis = keyOpts[keyIdx]?.semis || 0;
+  regOpts = pkgSongs.length ? registerOptions(pkgSongs, semis, KEY_RANGE) : [];
+  regIdx = Math.max(0, regOpts.findIndex(g => g.r === (prefs.r || 0) && g.l === (prefs.l || 0)));
+}
+function fillRegisterSelect() {
+  $('regBox').hidden = regOpts.length < 2;
+  $('regSel').innerHTML = regOpts.map((g, i) => `<option value="${i}">${esc(g.label)}</option>`).join('');
+  $('regSel').value = regIdx;
+}
+function currentTransform() {
+  const k = keyOpts[keyIdx] || { semis: 0, steps: 0 }, g = regOpts[regIdx] || { r: 0, l: 0 };
+  return { semis: k.semis, steps: k.steps, r: g.r, l: g.l };
 }
 
 // Zeigt die gewählte Stufe in der gewählten Tonart. keepPlace: im selben Takt bleiben.
 function showLevel(keepPlace) {
   const lv = pkg.levels[levelIdx];
-  const tr = keyOpts[keyIdx] || { semis: 0, steps: 0 };
+  const tr = currentTransform();
   const measure = keepPlace && player.song ? measureOf(player.song, player.pos) : 0;
   const song = levelSong(pkg, lv?.level, tr);
   addFingering(song);
@@ -61,7 +90,7 @@ function showLevel(keepPlace) {
   $('level').title = lv?.description || '';
   const warn = checkPackage(pkg, tr);
   $('songWarn').hidden = !warn.length; $('songWarn').textContent = warn.join(' ');
-  $('play').disabled = player.mode !== 'play';
+  $('play').disabled = player.mode === 'learn';
   $('sheetMsg').textContent = song.xml ? '' : 'Für dieses Lied gibt es kein Notenblatt. Lieder mit Stufen oder MusicXML-Dateien haben eins.';
   sheet.load(song.xml).catch(err => { $('sheetMsg').textContent = 'Notenblatt konnte nicht angezeigt werden: ' + err.message; });
   midi.notify(song.title, lv ? `Stufe ${lv.level} ${lv.name}` : 'Bereit');
@@ -80,8 +109,17 @@ function setLevel(i) {
 $('level').oninput = e => setLevel(+e.target.value);
 $('keySel').onchange = e => {
   keyIdx = +e.target.value;
-  const o = keyOpts[keyIdx];
-  songPrefs.set(pkg.title, { semis: o.semis, steps: o.steps });
+  const o = keyOpts[keyIdx], g = regOpts[regIdx] || {};
+  fillRegisters(g);
+  fillRegisterSelect();
+  const ng = regOpts[regIdx];
+  songPrefs.set(pkg.title, { semis: o.semis, steps: o.steps, r: ng?.r || 0, l: ng?.l || 0 });
+  showLevel(true);
+};
+$('regSel').onchange = e => {
+  regIdx = +e.target.value;
+  const g = regOpts[regIdx];
+  songPrefs.set(pkg.title, { r: g.r, l: g.l });
   showLevel(true);
 };
 
@@ -153,7 +191,7 @@ document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => {
   document.querySelectorAll('[data-mode]').forEach(x => x.classList.toggle('on', x === b));
   player.setMode(b.dataset.mode);
   cfg = settings.set({ mode: b.dataset.mode });
-  $('play').disabled = b.dataset.mode !== 'play' || !player.song;
+  $('play').disabled = b.dataset.mode === 'learn' || !player.song;
 });
 document.querySelectorAll('[data-hands]').forEach(b => b.onclick = () => {
   document.querySelectorAll('[data-hands]').forEach(x => x.classList.toggle('on', x === b));
@@ -184,7 +222,7 @@ function syncLeds() {
   for (const [p] of litKeys) if (!want.has(p)) { midi.keyLed(p, 0); litKeys.delete(p); }
   for (const [p, c] of want) if (litKeys.get(p) !== c) { midi.keyLed(p, c); litKeys.set(p, c); }
 }
-const statsText = () => `${player.stats.hits} richtig, ${player.stats.wrong} daneben` + (player.mode === 'play' ? `, ${player.stats.misses} verpasst` : '');
+const statsText = () => player.mode === 'listen' ? 'Vorspielen' : `${player.stats.hits} richtig, ${player.stats.wrong} daneben` + (player.mode === 'play' ? `, ${player.stats.misses} verpasst` : '');
 
 function update() {
   if (!player.song) return;
@@ -232,7 +270,7 @@ function saveProgress() {
   if (!player.song) return;
   progress.add(player.song.title, {
     date: new Date().toISOString(), mode: player.mode, hands: player.hands.join(''),
-    level: player.song.level, key: keyOpts[keyIdx]?.label || '',
+    level: player.song.level, key: [keyOpts[keyIdx]?.label, regIdx ? regOpts[regIdx]?.label : ''].filter(Boolean).join(', '),
     tempo: player.tempo, seconds: Math.round((Date.now() - runStart) / 1000), ...player.stats,
   });
   player.stats = { hits: 0, misses: 0, wrong: 0 };
@@ -295,3 +333,40 @@ connectMidi();
     else if (cfg.lastSong === 'Ode an die Freude') openPackage(await loadDemo());
   } catch (err) { $('songSub').textContent = 'Konnte das letzte Lied nicht öffnen: ' + err.message; }
 })();
+
+// ---------- Klick ins Notenblatt: ab dort weiter ----------
+sheet.onSeek = t => { player.seek(t); };
+
+// ---------- Ton zum Vorhören ----------
+// Anhören: das Lied (gewählte Hände) erklingt. Spielen: die Hand, die du nicht spielst, erklingt als Begleitung.
+const sound = new Sound();
+function fillSoundSel() {
+  const outs = midi.outputs;
+  const want = cfg.soundOut || 'browser';
+  const names = outs.map(o => o.name);
+  const opts = [['off', 'Aus'], ['browser', 'Im Browser'], ...names.map(n => [n, 'MIDI: ' + n])];
+  if (!['off', 'browser', ...names].includes(want)) opts.push([want, `MIDI: ${want} (nicht verbunden)`]);
+  $('soundSel').innerHTML = opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
+  $('soundSel').value = want;
+  sound.setTarget(want, outs.find(o => o.name === want) || null);
+}
+$('soundSel').onchange = e => { cfg = settings.set({ soundOut: e.target.value }); fillSoundSel(); };
+midi.addEventListener('ports', fillSoundSel);
+fillSoundSel();
+
+let soundPos = null;
+player.addEventListener('change', () => {
+  if (!player.song || !player.running || player.mode === 'learn') {
+    if (soundPos !== null) { sound.allOff(); soundPos = null; }
+    return;
+  }
+  const pos = player.pos;
+  if (soundPos === null || pos < soundPos - 1e-6 || pos - soundPos > 2) { sound.allOff(); soundPos = pos - 1e-6; }
+  const msPerBeat = 60000 / (player.song.bpm * player.tempo);
+  for (const n of player.song.notes) {
+    if (n.t <= soundPos || n.t > pos) continue;
+    const mine = player.hands.includes(n.hand);
+    if (player.mode === 'listen' ? mine : !mine) sound.play(n.pitch, n.dur * msPerBeat);
+  }
+  soundPos = pos;
+});
