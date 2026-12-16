@@ -140,6 +140,21 @@ export class Midi extends EventTarget {
     this.#send([...HDR, 0x02, ...props, 0xF7]);
   }
 
+  // Mitteldisplay dauerhaft beschreiben (bleibt stehen, anders als notify): bis zu 4 Zeilen à 9 Zeichen,
+  // rgb = Farbe der drei Balken. Gleicher Inhalt wird nicht erneut gesendet.
+  centerScreen(lines, rgb = [40, 40, 40]) {
+    if (!this.sysex) return;
+    const key = JSON.stringify(['c', lines, rgb]);
+    this._screenCache ??= {};
+    if (this._screenCache[8] === key) return;
+    this._screenCache[8] = key;
+    const txt = s => [...ascii(s).slice(0, 9)].map(c => c.charCodeAt(0) & 0x7F);
+    const props = [];
+    lines.forEach((l, i) => props.push(8, 0x01, i, ...txt(l || ''), 0));
+    for (let i = 0; i < 3; i++) props.push(8, 0x04, i, ...rgb.map(c => c & 0x7F));
+    this.#send([...HDR, 0x02, ...props, 0xF7]);
+  }
+
   // Zwei Zeilen Text kurz auf dem mittleren Display (je max. 18 Zeichen, nur ASCII)
   notify(line1, line2 = '') {
     if (!this.sysex) return;
