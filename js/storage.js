@@ -1,4 +1,4 @@
-// Speichert Einstellungen, Erfolge und zuletzt geöffnete Lieder im Browser (localStorage)
+// Speichert Einstellungen und Erfolge im Browser (localStorage), Lieder in IndexedDB
 const KEY = 'musiktool:v1:';
 
 function read(name, fallback) {
@@ -38,11 +38,57 @@ export const progress = {
 };
 
 // Lieder, die aus Dateien geöffnet wurden, bleiben verfügbar
+// Lieder liegen in IndexedDB, weil ein Lied mit Notenblatt schnell mehrere hundert KB groß ist
+// (localStorage hat nur etwa 5 MB). Einträge: {title, pkg, added, opened}.
+const DB_NAME = 'musiktool', STORE = 'songs';
+let dbPromise = null;
+function db() {
+  dbPromise ??= new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: 'title' });
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  }).then(async d => { await migrate(d); return d; });
+  return dbPromise;
+}
+function tx(d, mode, fn) {
+  return new Promise((resolve, reject) => {
+    const t = d.transaction(STORE, mode);
+    const req = fn(t.objectStore(STORE));
+    t.oncomplete = () => resolve(req?.result);
+    t.onerror = () => reject(t.error);
+    t.onabort = () => reject(t.error || new Error('Speichern abgebrochen (Speicher voll?)'));
+  });
+}
+// Frühere Versionen haben Lieder im localStorage abgelegt: einmal umziehen
+async function migrate(d) {
+  const old = read('library', null);
+  if (!old) return;
+  const now = new Date().toISOString();
+  for (const [title, pkg] of Object.entries(old)) {
+    await tx(d, 'readwrite', st => st.put({ title, pkg, added: now, opened: now }));
+  }
+  localStorage.removeItem(KEY + 'library');
+}
+
 export const library = {
-  all() { return read('library', {}); },
-  put(song) { const all = this.all(); all[song.title] = song; write('library', all); },
-  get(title) { return this.all()[title] || null; },
-  remove(title) { const all = this.all(); delete all[title]; write('library', all); },
+  async all() {
+    const list = await tx(await db(), 'readonly', st => st.getAll());
+    return (list || []).sort((a, b) => (b.opened || '').localeCompare(a.opened || ''));
+  },
+  async get(title) { return (await tx(await db(), 'readonly', st => st.get(title)))?.pkg || null; },
+  async put(pkg) {
+    const d = await db();
+    const old = await tx(d, 'readonly', st => st.get(pkg.title));
+    const now = new Date().toISOString();
+    await tx(d, 'readwrite', st => st.put({ title: pkg.title, pkg, added: old?.added || now, opened: now }));
+  },
+  async touch(title) {
+    const d = await db();
+    const e = await tx(d, 'readonly', st => st.get(title));
+    if (e) await tx(d, 'readwrite', st => st.put({ ...e, opened: new Date().toISOString() }));
+  },
+  async remove(title) { await tx(await db(), 'readwrite', st => st.delete(title)); },
 };
 
 // Gewählte Stufe und Tonart je Lied
