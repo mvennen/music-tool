@@ -88,9 +88,10 @@
 </dialog>
 <dialog id="songsDlg">
   <h2>Meine Lieder</h2>
-  <p class="mute">Jedes Lied, das du mit „Lied öffnen“ lädst, bleibt hier in diesem Browser gespeichert. Ein Lied mit gleichem Titel ersetzt das alte. Mit der Auswahl neben einem Lied legst du es in ein Buch.</p>
+  <p class="mute">Jedes Lied, das du mit „Lied öffnen“ lädst, bleibt hier in diesem Browser gespeichert. Lädst du ein Lied mit gleichem Titel neu, wird es eine neue Version; unter „Details und Versionen“ wählst du die aktive. Mit der Auswahl neben einem Lied legst du es in ein Buch.</p>
   <ul id="songList" class="list"></ul>
   <div class="row"><label class="btn">Lied öffnen<input id="file2" type="file" accept=".json,.musicxml,.xml" hidden></label><button id="newBook">Neues Buch</button><button data-close class="pri">Schließen</button></div>
+  <div class="row"><button id="libExport" title="Alle Lieder mit Versionen, Marken, Bücher mit Covern und Erfolge als eine Datei">Liederbuch herunterladen</button><label class="btn" title="Eine heruntergeladene Liederbuch-Datei einlesen; vorhandene Lieder bleiben erhalten">Liederbuch einlesen<input id="libImport" type="file" accept=".gz,.json,application/gzip,application/json" hidden></label><span id="libMsg" class="mute"></span></div>
 </dialog>
 <dialog id="bookDlg">
   <h2 id="bookDlgTitle">Buch</h2>

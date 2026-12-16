@@ -1,5 +1,5 @@
 import { Midi, COLORS, LEVELS, ledColor, PAD_LED, PADS_UP_LED, PADS_DOWN_LED } from './midi.js';
-import { settings, progress, library, accuracy, songPrefs, bookShelf } from './storage.js';
+import { settings, progress, library, accuracy, songPrefs, bookShelf, exportAll, importAll } from './storage.js';
 import { measureOf, songLength, velocityAt } from './song.js';
 import { Player } from './player.js';
 import { RollView } from './view.js';
@@ -251,7 +251,8 @@ $('file').onchange = $('file2').onchange = async e => {
     const p = toPackage(await f.text(), f.name);
     if (p.levels.length) levelSong(p, p.levels[0].level); // prüft, ob die Datei lesbar ist
     openPackage(p);
-    await library.put(p);
+    const r = await library.put(p);
+    if (r.count > 1) $('songSub').textContent += ` · ${r.isNew ? 'neue ' : ''}Version ${r.version} von ${r.count} (in „Meine Lieder“ wählbar)`;
   } catch (err) { $('songSub').textContent = 'Konnte die Datei nicht lesen oder speichern: ' + err.message; }
   e.target.value = '';
 };
@@ -618,8 +619,13 @@ async function renderSongs() {
       `${(e.marks || []).length} Marken · gespeichert am ${new Date(e.added).toLocaleDateString('de-DE')}`,
       p.source ? `Quelle: ${p.source}` : null,
     ].filter(Boolean).map(esc).join('<br>');
-    return `<li><div><b>${esc(e.title)}</b><span class="mute">${sub ? esc(sub) + '<br>' : ''}${runs.length}× gespielt${cur}</span>`
-      + `<details><summary>Details</summary><span class="mute">${details}</span></details></div>`
+    const vers = e.versions.length > 1 ? ` · Version ${e.active} von ${e.versions.length}` : '';
+    const vlist = '<ul class="versions">' + e.versions.map(v => `<li${v.id === e.active ? ' class="on"' : ''}><span>Version ${v.id} · ${new Date(v.added).toLocaleDateString('de-DE')}`
+      + ` · ${v.pkg.levels?.length || 0} Stufen${v.pkg.source ? ' · ' + esc(v.pkg.source) : ''}${v.note ? ' · ' + esc(v.note) : ''}</span>`
+      + (v.id === e.active ? '<b>aktiv</b>' : `<button class="small" data-act="${esc(e.title)}" data-ver="${v.id}">Aktiv setzen</button><button class="small" data-delver="${esc(e.title)}" data-ver="${v.id}">Löschen</button>`)
+      + '</li>').join('') + '</ul>';
+    return `<li><div><b>${esc(e.title)}</b><span class="mute">${sub ? esc(sub) + '<br>' : ''}${runs.length}× gespielt${vers}${cur}</span>`
+      + `<details><summary>Details und Versionen</summary><span class="mute">${details}</span>${vlist}</details></div>`
       + `<div class="row"><select data-book="${esc(e.title)}" title="Buch">${bookOptions(e.book || '')}</select><button data-open="${esc(e.title)}" class="pri">Öffnen</button><button data-del="${esc(e.title)}">Löschen</button></div></li>`;
   }).join('')).join('');
 }
@@ -631,6 +637,17 @@ $('songList').onchange = async e => {
   renderSongs();
 };
 $('songList').onclick = async e => {
+  const act = e.target.closest('[data-act]');
+  if (act) {
+    const p = await library.setActive(act.dataset.act, +act.dataset.ver);
+    if (p && pkg?.title === act.dataset.act) openPackage(toPackage(p)); // offenes Lied gleich umstellen
+    renderSongs(); return;
+  }
+  const delv = e.target.closest('[data-delver]');
+  if (delv) {
+    if (!delv.dataset.armed) { delv.dataset.armed = '1'; delv.textContent = 'Wirklich?'; return; }
+    await library.removeVersion(delv.dataset.delver, +delv.dataset.ver); renderSongs(); return;
+  }
   const edit = e.target.closest('[data-editbook]')?.dataset.editbook;
   if (edit !== undefined) { openBookDlg(edit); return; }
   const open = e.target.closest('[data-open]')?.dataset.open;
@@ -699,6 +716,31 @@ $('bookDel').onclick = async () => {
 };
 $('bookDlg').addEventListener('close', () => { if (bookEdit.song) renderSongs(); });
 $('newBook').onclick = () => openBookDlg(null);
+
+// ---------- Liederbuch herunterladen und einlesen (gzip-komprimiertes JSON) ----------
+$('libExport').onclick = async () => {
+  const data = JSON.stringify(await exportAll());
+  let blob = new Blob([data], { type: 'application/json' }), ext = 'json';
+  if ('CompressionStream' in window) { blob = await new Response(blob.stream().pipeThrough(new CompressionStream('gzip'))).blob(); ext = 'json.gz'; }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `liederbuch-${new Date().toISOString().slice(0, 10)}.${ext}`;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  $('libMsg').textContent = `Heruntergeladen (${Math.round(blob.size / 1024)} KB).`;
+};
+$('libImport').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try {
+    let buf = new Uint8Array(await f.arrayBuffer());
+    if (buf[0] === 0x1f && buf[1] === 0x8b) buf = new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+    const r = await importAll(JSON.parse(new TextDecoder().decode(buf)));
+    const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+    $('libMsg').textContent = `Eingelesen: ${n(r.songsNew, 'neues Lied', 'neue Lieder')}, ${n(r.versionsNew, 'neue Version', 'neue Versionen')}, ${n(r.booksNew, 'neues Buch', 'neue Bücher')}. Vorhandenes bleibt erhalten.`;
+    renderSongs();
+  } catch (err) { $('libMsg').textContent = 'Konnte die Datei nicht einlesen: ' + err.message; }
+};
 $('songsBtn').onclick = async () => { await renderSongs(); $('songsDlg').showModal(); };
 
 // ---------- Einstellungen ----------

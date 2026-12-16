@@ -70,3 +70,6 @@ body.remote #msg{padding:24px;margin:0}
 label.check{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
 #targetBpm{width:4.5em;font:inherit;padding:6px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
 button.small{min-height:32px;padding:4px 10px;font-size:14px}
+.list ul.versions{list-style:none;padding:0;margin:8px 0 0;font-size:14px}
+.list ul.versions li{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:4px 0;border:none}
+.list ul.versions li.on span{font-weight:600}
