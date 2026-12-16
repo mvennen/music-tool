@@ -12,6 +12,8 @@ export function normalizeSong(raw) {
     level: raw.level ?? null,
     bpm: raw.bpm || 90,
     beatsPerMeasure: raw.beatsPerMeasure || 4,
+    measures: raw.measures || 0,
+    keys: raw.keys || [],
     notes: (raw.notes || []).map(n => ({ t: +n.t, dur: +n.dur || 1, pitch: +n.pitch, hand: n.hand === 'L' ? 'L' : 'R', ...(n.finger ? { finger: +n.finger } : {}) }))
       .sort((a, b) => a.t - b.t || a.pitch - b.pitch),
   };
@@ -46,12 +48,15 @@ export function parseMusicXML(text) {
   const parts = [...doc.querySelectorAll('part')];
   if (!parts.length) throw new Error('Keine Stimmen in der Datei gefunden.');
   const notes = [];
-  let bpm = 0, beatsPerMeasure = 4;
+  let bpm = 0, beatsPerMeasure = 4, measures = 0;
+  const keys = []; // Tonarten: {t, fifths, mode}
   const open = new Map(); // gebundene Noten: pitch -> Note
 
   parts.forEach((part, partIndex) => {
     let divisions = 1, measureStart = 0, measureLen = 4;
-    for (const measure of part.querySelectorAll(':scope > measure')) {
+    const partMeasures = part.querySelectorAll(':scope > measure');
+    if (partIndex === 0) measures = partMeasures.length;
+    for (const measure of partMeasures) {
       let pos = 0, lastStart = 0, maxPos = 0;
       for (const el of measure.children) {
         const tag = el.tagName;
@@ -59,6 +64,12 @@ export function parseMusicXML(text) {
           const d = q(el, 'divisions'); if (d) divisions = +d;
           const beats = q(el, 'time > beats'), type = q(el, 'time > beat-type');
           if (beats && type) { measureLen = +beats * 4 / +type; beatsPerMeasure = measureLen; }
+          const fifths = q(el, 'key > fifths');
+          if (fifths != null && partIndex === 0 && !keys.some(k => Math.abs(k.t - measureStart) < 1e-6)) {
+            const mode = q(el, 'key > mode') === 'minor' ? 'minor' : 'major';
+            const last = keys[keys.length - 1];
+            if (!last || last.fifths !== +fifths || last.mode !== mode) keys.push({ t: measureStart, fifths: +fifths, mode });
+          }
         } else if (tag === 'direction' || tag === 'sound') {
           const tempo = (tag === 'sound' ? el : el.querySelector('sound'))?.getAttribute('tempo');
           if (tempo && !bpm) bpm = Math.round(+tempo);
@@ -95,7 +106,8 @@ export function parseMusicXML(text) {
       measureStart += Math.max(maxPos, measure.getAttribute('implicit') === 'yes' ? maxPos : measureLen);
     }
   });
-  return normalizeSong({ title, composer, bpm: bpm || 90, beatsPerMeasure, notes });
+  if (!keys.length) keys.push({ t: 0, fifths: 0, mode: 'major' });
+  return normalizeSong({ title, composer, bpm: bpm || 90, beatsPerMeasure, measures, keys, notes });
 }
 
 export const NOTE_NAMES = ['C', 'Cis', 'D', 'Dis', 'E', 'F', 'Fis', 'G', 'Gis', 'A', 'B', 'H'];

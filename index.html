@@ -7,12 +7,14 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700;800&family=Red+Hat+Text:wght@400;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/app.css">
+<script src="vendor/osmd/opensheetmusicdisplay.min.js" defer></script>
 </head>
 <body>
 <header>
   <div class="title">
     <h1 id="songTitle">Musik Tool</h1>
     <p id="songSub" class="mute">Lade ein Lied oder nimm das Beispiel.</p>
+    <p id="songWarn" class="warn" hidden></p>
   </div>
   <div class="row">
     <button id="connect" class="pri">Keyboard verbinden</button>
@@ -25,6 +27,13 @@
 </header>
 
 <section class="controls">
+  <div class="seg" role="radiogroup" aria-label="Ansicht">
+    <button data-view="sheet">Notenblatt</button><button data-view="roll">Notenbahn</button>
+  </div>
+  <label class="level" id="levelBox">Stufe <input id="level" type="range" min="0" max="4" step="1" value="0"> <b id="levelName">–</b></label>
+  <label class="keysel" id="keyBox">Tonart <select id="keySel"></select></label>
+</section>
+<section class="controls">
   <div class="seg" role="radiogroup" aria-label="Modus">
     <button data-mode="learn" class="on">Lernen</button><button data-mode="play">Spielen</button>
   </div>
@@ -36,14 +45,15 @@
   <button id="back" title="Auch per Fußschalter oder Pfeil links">Takt zurück</button>
 </section>
 
-<main>
+<main id="main">
+  <div id="sheet" aria-label="Notenblatt"><p id="sheetMsg" class="mute"></p></div>
   <canvas id="roll" aria-label="Notenbahn und Klaviatur"></canvas>
 </main>
 
 <footer>
   <span id="pos">Takt –</span>
   <span id="stats"></span>
-  <span class="mute">Leertaste: Start/Stopp · ←: Takt zurück · Fußschalter: Takt zurück</span>
+  <span class="mute">Leertaste: Start/Stopp · ←: Takt zurück · ↑/↓: Stufe · Fußschalter: Takt zurück</span>
 </footer>
 <dialog id="settingsDlg">
   <h2>Einstellungen</h2>

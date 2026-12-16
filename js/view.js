@@ -33,7 +33,7 @@ export class RollView {
 
   draw(player) {
     if (!this.keys) return;
-    const { ctx, w, h } = this, kbH = Math.min(140, h * 0.32), rollH = h - kbH;
+    const { ctx, w, h } = this, kbH = this.keysOnly ? h : Math.min(140, h * 0.32), rollH = h - kbH;
     const css = getComputedStyle(this.c);
     const col = n => css.getPropertyValue(n).trim();
     ctx.clearRect(0, 0, w, h);
@@ -42,7 +42,7 @@ export class RollView {
     const song = player.song;
     const expected = new Set(player.expected.map(n => n.pitch));
     const held = new Map(player.held.map(n => [n.pitch, n]));
-    if (song) {
+    if (song && rollH > 0) {
       const pos = player.pos, pxPerBeat = rollH / this.lookahead;
       // Taktlinien
       ctx.strokeStyle = col('--grid'); ctx.lineWidth = 1;
