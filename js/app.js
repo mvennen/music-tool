@@ -1,6 +1,6 @@
 import { Midi, COLORS, LEVELS, ledColor } from './midi.js';
 import { settings, progress, library, accuracy, songPrefs } from './storage.js';
-import { measureOf } from './song.js';
+import { measureOf, songLength } from './song.js';
 import { Player } from './player.js';
 import { RollView } from './view.js';
 import { SheetView } from './sheet.js';
@@ -37,7 +37,45 @@ function openPackage(p) {
   cfg = settings.set({ lastSong: pkg.title });
   fillLevelControls();
   showLevel(false);
+  marks = [];
+  fillMarks();
+  const title = pkg.title;
+  library.entry(title).then(e => { if (pkg?.title === title) { marks = e?.marks || []; fillMarks(); } }).catch(() => {});
 }
+
+// ---------- Sprungmarken: Taktanfänge, gespeichert mit dem Lied in „Meine Lieder“ ----------
+let marks = []; // Takt-Indizes (0 = erster Takt), aufsteigend
+const curMeasure = () => (player.song ? measureOf(player.song, player.pos) : 0);
+function fillMarks() {
+  $('markSel').innerHTML = '<option value="">Zu Marke …</option><option value="0">Anfang</option>'
+    + marks.map(m => `<option value="${m}">Takt ${m + 1}</option>`).join('');
+  $('markSel').value = '';
+  syncMarkBtn();
+}
+function syncMarkBtn() {
+  const has = marks.includes(curMeasure());
+  $('markBtn').textContent = has ? 'Marke entfernen' : 'Marke setzen';
+  $('markBtn').classList.toggle('on', has);
+}
+function toggleMark() {
+  if (!pkg || !player.song) return;
+  const m = curMeasure();
+  marks = marks.includes(m) ? marks.filter(x => x !== m) : [...marks, m].sort((a, b) => a - b);
+  fillMarks();
+  library.setMeta(pkg.title, { marks }, pkg);
+  midi.notify(marks.includes(m) ? 'Marke gesetzt' : 'Marke entfernt', `Takt ${m + 1}`);
+}
+function gotoMeasure(m) { if (player.song) player.seek(m * player.song.beatsPerMeasure); }
+// Zur Marke davor: steht man genau am Anfang eines markierten Takts, zur Marke davor; ohne Marke zum Anfang
+function prevMark() {
+  if (!player.song) return;
+  const bpmM = player.song.beatsPerMeasure, m = curMeasure();
+  const atStart = player.pos - m * bpmM < 0.25;
+  const before = marks.filter(x => x < m || (x === m && !atStart));
+  gotoMeasure(before.length ? before[before.length - 1] : 0);
+}
+$('markBtn').onclick = toggleMark;
+$('markSel').onchange = e => { if (e.target.value !== '') gotoMeasure(+e.target.value); e.target.value = ''; e.target.blur(); };
 
 function fillLevelControls() {
   const n = pkg.levels.length;
@@ -172,7 +210,7 @@ midi.addEventListener('noteon', e => { view.pressed.add(e.detail.pitch); player.
 midi.addEventListener('noteoff', e => { view.pressed.delete(e.detail.pitch); player.noteOff(e.detail.pitch); });
 // Pedale: was sie tun, steht in den Einstellungen. Haltepedal = der Spieler reagiert nicht, das Pedal hält nur den Klang.
 let learnFoot = false;
-const PEDAL_ACTIONS = { back: () => player.back(), start: () => toStart(), play: () => togglePlay() };
+const PEDAL_ACTIONS = { back: () => player.back(), mark: () => prevMark(), start: () => toStart(), play: () => togglePlay() };
 midi.addEventListener('pedal', e => {
   const { key, down } = e.detail;
   if (learnFoot && down && key !== '64') {
@@ -240,6 +278,7 @@ addEventListener('keydown', e => {
   if (e.code === 'ArrowLeft') { e.preventDefault(); player.back(); }
   if (e.code === 'ArrowRight') { e.preventDefault(); player.forward(); }
   if (e.code === 'Home') { e.preventDefault(); toStart(); }
+  if (e.code === 'KeyM') { e.preventDefault(); toggleMark(); }
   if (e.code === 'ArrowUp') { e.preventDefault(); setLevel(levelIdx + 1); }
   if (e.code === 'ArrowDown') { e.preventDefault(); setLevel(levelIdx - 1); }
 });
@@ -296,6 +335,7 @@ function wrap9(t) {
 
 function update() {
   if (!player.song) return;
+  syncMarkBtn();
   syncLeds();
   const m = measureOf(player.song, player.pos) + 1;
   $('pos').textContent = `Takt ${m}`;
@@ -380,18 +420,65 @@ $('progressList').onclick = async e => {
 $('progressBtn').onclick = async () => { await renderProgress(); $('progressDlg').showModal(); };
 
 // ---------- Meine Lieder ----------
+// Kennzahlen eines Lieds (aus dem Original bzw. der höchsten Stufe), zwischengespeichert pro Paket
+const statsCache = new WeakMap();
+function songStats(p) {
+  if (statsCache.has(p)) return statsCache.get(p);
+  let st = null;
+  try {
+    const top = p.levels?.length ? levelSong(p, p.levels[p.levels.length - 1].level) : levelSong(p);
+    const easy = p.levels?.length ? levelSong(p, p.levels[0].level) : null;
+    const beats = songLength(top);
+    st = {
+      measures: top.measures || Math.ceil(beats / top.beatsPerMeasure),
+      minutes: beats / (top.bpm || 90),
+      notes: top.notes.length, easyNotes: easy ? easy.notes.length : null,
+      right: top.notes.filter(n => n.hand === 'R').length, left: top.notes.filter(n => n.hand === 'L').length,
+      bpm: top.bpm,
+    };
+  } catch { st = null; }
+  statsCache.set(p, st);
+  return st;
+}
+const fmtMin = m => { const s = Math.round(m * 60); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} min`; };
+
+// Meine Lieder, nach Büchern gruppiert, mit Details
 async function renderSongs() {
   const list = await library.all();
-  $('songList').innerHTML = list.length ? list.map(e => {
+  const runsAll = progress.all();
+  const books = [...new Set(list.map(e => e.book).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de'));
+  $('bookList').innerHTML = books.map(b => `<option value="${esc(b)}">`).join('');
+  if (!list.length) { $('songList').innerHTML = '<li class="mute">Noch keine Lieder gespeichert. Lade eins mit „Lied öffnen“, dann steht es hier.</li>'; return; }
+  const groups = [...books, ''].map(b => [b, list.filter(e => (e.book || '') === b)]).filter(([, l]) => l.length);
+  $('songList').innerHTML = groups.map(([book, items]) => `<li class="book"><b>${book ? '📖 ' + esc(book) : 'Ohne Buch'}</b><span class="mute">${items.length} ${items.length === 1 ? 'Lied' : 'Lieder'}</span></li>` + items.map(e => {
     const p = e.pkg;
     const sub = [p.titleOriginal, p.composer].filter(Boolean).join(' · ');
-    const levels = p.levels?.length ? `${p.levels.length} Stufen` : 'ohne Stufen';
-    const when = new Date(e.opened || e.added).toLocaleDateString('de-DE');
+    const st = songStats(p);
+    const runs = runsAll[e.title] || [];
+    const best = runs.reduce((m, r) => Math.max(m, accuracy(r)), 0);
+    const practice = runs.reduce((m, r) => m + (r.seconds || 0), 0);
+    const last = runs.length ? new Date(runs[runs.length - 1].date).toLocaleDateString('de-DE') : null;
     const cur = pkg?.title === e.title ? ' · gerade offen' : '';
-    return `<li><div><b>${esc(e.title)}</b><span class="mute">${sub ? esc(sub) + '<br>' : ''}${levels} · zuletzt ${when}${cur}</span></div>`
+    const details = [
+      st ? `${st.measures} Takte · etwa ${fmtMin(st.minutes)} bei ${st.bpm} BPM` : null,
+      st ? `${st.notes} Noten im Original (rechts ${st.right}, links ${st.left})${st.easyNotes !== null ? ` · Stufe 1: ${st.easyNotes}` : ''}` : null,
+      p.levels?.length ? `${p.levels.length} Stufen` : 'ohne Stufen',
+      `${runs.length}× gespielt${runs.length ? ` · beste Trefferquote ${best} % · zuletzt ${last} · geübt ${Math.round(practice / 60)} min` : ''}`,
+      `${(e.marks || []).length} Marken · gespeichert am ${new Date(e.added).toLocaleDateString('de-DE')}`,
+      p.source ? `Quelle: ${p.source}` : null,
+    ].filter(Boolean).map(esc).join('<br>');
+    return `<li><div><b>${esc(e.title)}</b><span class="mute">${sub ? esc(sub) + '<br>' : ''}${runs.length}× gespielt${cur}</span>`
+      + `<details><summary>Details</summary><span class="mute">${details}</span>`
+      + `<label class="bookset">Buch <input list="bookList" data-book="${esc(e.title)}" value="${esc(e.book || '')}" placeholder="z. B. Ghibli"></label></details></div>`
       + `<div class="row"><button data-open="${esc(e.title)}" class="pri">Öffnen</button><button data-del="${esc(e.title)}">Löschen</button></div></li>`;
-  }).join('') : '<li class="mute">Noch keine Lieder gespeichert. Lade eins mit „Lied öffnen“, dann steht es hier.</li>';
+  }).join('')).join('');
 }
+$('songList').onchange = async e => {
+  const t = e.target.dataset.book;
+  if (t === undefined) return;
+  await library.setMeta(t, { book: e.target.value.trim() || null });
+  renderSongs();
+};
 $('songList').onclick = async e => {
   const open = e.target.closest('[data-open]')?.dataset.open;
   if (open && await openSaved(open)) { $('songsDlg').close(); return; }
@@ -433,7 +520,7 @@ $('diagCopy').onclick = async () => {
   try { await navigator.clipboard.writeText(text); $('diagInfo').textContent = 'kopiert, bitte im Chat einfügen'; }
   catch { $('diagInfo').textContent = 'Kopieren ging nicht'; console.log(text); }
 };
-const PEDAL_LABELS = [['back', 'Takt zurück'], ['start', 'Zum Anfang'], ['play', 'Start/Stopp'], ['sustain', 'Haltepedal (Sustain)'], ['off', 'Nichts']];
+const PEDAL_LABELS = [['back', 'Takt zurück'], ['mark', 'Zur Marke davor'], ['start', 'Zum Anfang'], ['play', 'Start/Stopp'], ['sustain', 'Haltepedal (Sustain)'], ['off', 'Nichts']];
 for (const id of ['pedalSustain', 'pedalFoot']) {
   $(id).innerHTML = PEDAL_LABELS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
   $(id).value = cfg[id];

@@ -81,7 +81,17 @@ export const library = {
     const d = await db();
     const old = await tx(d, 'readonly', st => st.get(pkg.title));
     const now = new Date().toISOString();
-    await tx(d, 'readwrite', st => st.put({ title: pkg.title, pkg, added: old?.added || now, opened: now }));
+    // Marken und Buch bleiben erhalten, wenn ein Lied mit gleichem Titel neu geladen wird
+    await tx(d, 'readwrite', st => st.put({ ...old, title: pkg.title, pkg, added: old?.added || now, opened: now }));
+  },
+  async entry(title) { return (await tx(await db(), 'readonly', st => st.get(title))) || null; },
+  // Zusatzangaben zum Lied (marks, book) speichern; gibt es das Lied noch nicht in der Ablage, wird pkg mit abgelegt
+  async setMeta(title, patch, pkg = null) {
+    const d = await db();
+    const e = await tx(d, 'readonly', st => st.get(title));
+    if (!e && !pkg) return;
+    const now = new Date().toISOString();
+    await tx(d, 'readwrite', st => st.put({ ...(e || { title, pkg, added: now, opened: now }), ...patch }));
   },
   async touch(title) {
     const d = await db();

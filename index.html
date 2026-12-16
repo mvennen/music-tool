@@ -49,6 +49,8 @@
   <label class="tempo">Tempo <input id="tempo" type="range" min="0.3" max="1.2" step="0.05" value="0.7"> <b id="tempoVal">70 %</b></label>
   <button id="play" disabled>Start</button>
   <button id="start" title="Auch Stop am Keyboard (wenn es steht) oder Pos1">Zum Anfang</button>
+  <button id="markBtn" title="Marke am Anfang dieses Takts setzen oder entfernen (Taste M)">Marke setzen</button>
+  <select id="markSel" title="Zu einer Marke springen"><option value="">Zu Marke …</option></select>
   <button id="back" title="Auch per Fußschalter, Rewind am Keyboard oder Pfeil links">Takt zurück</button>
   <label class="keysel" title="Ton beim Anhören und für die Hand, die du gerade nicht spielst">Ton <select id="soundSel"></select></label>
 </section>
@@ -80,8 +82,9 @@
 </dialog>
 <dialog id="songsDlg">
   <h2>Meine Lieder</h2>
-  <p class="mute">Jedes Lied, das du mit „Lied öffnen“ lädst, bleibt hier in diesem Browser gespeichert. Ein Lied mit gleichem Titel ersetzt das alte.</p>
+  <p class="mute">Jedes Lied, das du mit „Lied öffnen“ lädst, bleibt hier in diesem Browser gespeichert. Ein Lied mit gleichem Titel ersetzt das alte. Unter „Details“ legst du ein Lied in ein Buch.</p>
   <ul id="songList" class="list"></ul>
+  <datalist id="bookList"></datalist>
   <div class="row"><label class="btn">Lied öffnen<input id="file2" type="file" accept=".json,.musicxml,.xml" hidden></label><button data-close class="pri">Schließen</button></div>
 </dialog>
 <dialog id="progressDlg">

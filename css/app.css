@@ -43,3 +43,8 @@ dialog .row{margin-top:12px}
 .list li{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 .list li span{display:block;font-size:14px}
 #version{margin-left:auto;font-size:13px}
+.list li.book{border-bottom:2px solid var(--line);padding-top:16px}
+.list details{margin-top:4px;font-size:14px}
+.list details summary{cursor:pointer;color:var(--muted,#667)}
+.list .bookset{display:flex;gap:8px;align-items:center;margin:6px 0}
+#markBtn.on{border-color:#4fc1c6}
