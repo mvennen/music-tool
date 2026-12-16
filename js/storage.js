@@ -16,6 +16,9 @@ export const DEFAULT_SETTINGS = {
   tempo: 0.7,
   lastSong: null,
   view: 'sheet',  // 'sheet' = Notenblatt, 'roll' = Notenbahn
+  pedalSustain: 'back', // Pedal in der Sustain-Buchse (CC64): 'back', 'start', 'play', 'sustain' oder 'off'
+  pedalFoot: 'start',    // Pedal in der Footswitch-Buchse
+  footCC: null,          // CC-Nummer der Footswitch-Buchse, wird angelernt
 };
 
 export const settings = {

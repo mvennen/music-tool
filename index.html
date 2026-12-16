@@ -56,7 +56,7 @@
 <footer>
   <span id="pos">Takt –</span>
   <span id="stats"></span>
-  <span class="mute">Leertaste: Start/Stopp · ←: Takt zurück · ↑/↓: Stufe · Fußschalter/Rewind: Takt zurück · 2× Stop/Pos1: zum Anfang · Klick auf eine Note: ab dort weiter</span>
+  <span class="mute">Leertaste: Start/Stopp · ←: Takt zurück · ↑/↓: Stufe · Pedal/Rewind: Takt zurück · 2× Stop/Pos1: zum Anfang · Klick auf eine Note: ab dort weiter</span>
 </footer>
 <dialog id="settingsDlg">
   <h2>Einstellungen</h2>
@@ -65,6 +65,10 @@
   <label>Tasten-LED beim Halten <select id="ledHold"></select></label>
   <div class="row"><button id="ledTest">LEDs testen</button></div>
   <p class="mute">Der Test lässt C4 und D4 (rechts, blau) sowie C3 und D3 (links, grün) kurz leuchten: jeweils erst „Anschlagen“, dann „Halten“.</p>
+  <label>Pedal in der Buchse „Sustain“ <select id="pedalSustain"></select></label>
+  <label>Pedal in der Buchse „Footswitch“ <select id="pedalFoot"></select></label>
+  <div class="row"><button id="footLearn">Footswitch erkennen</button> <span class="mute" id="footInfo"></span></div>
+  <p class="mute">„Haltepedal“: Der Spieler reagiert nicht auf das Pedal, es hält nur den Klang (in GarageBand und beim Ton über MIDI). Für die Footswitch-Buchse einmal „Footswitch erkennen“ drücken und das Pedal treten.</p>
   <div class="row"><button id="clearProgress">Alle Erfolge löschen</button><button data-close class="pri">Fertig</button></div>
 </dialog>
 <dialog id="progressDlg">

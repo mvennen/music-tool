@@ -8,7 +8,6 @@ export class Midi extends EventTarget {
     this.inControl = null;
     this.sysex = false;
     this.lowestKey = 36; // tiefste Taste des 61er-Keyboards ohne Oktavverschiebung (C2)
-    this.pedalDown = false;
     this.outId = null;
     this.diag = []; // Protokoll der Port-Ereignisse, in der Konsole: __midi.diag
   }
@@ -73,16 +72,23 @@ export class Midi extends EventTarget {
       this.dispatchEvent(new CustomEvent('noteon', { detail: { pitch: a, velocity: b } }));
     } else if ((type === 0x80 || (type === 0x90 && b === 0)) && !fromInControl) {
       this.dispatchEvent(new CustomEvent('noteoff', { detail: { pitch: a } }));
-    } else if (type === 0xB0 && a === 64 && !fromInControl) {
-      const down = b >= 64;
-      if (down !== this.pedalDown) {
-        this.pedalDown = down;
-        if (down) this.dispatchEvent(new Event('pedal'));
-      }
-    } else if (type === 0xB0 && fromInControl && b > 0) {
+    } else if (type === 0xB0 && !fromInControl) {
+      // Pedale: Sustain-Buchse sendet CC64, die Footswitch-Buchse eine Nummer, die der Spieler anlernt
+      this.#pedal(String(a), b);
+    } else if (type === 0xB0 && fromInControl) {
       // Knöpfe im InControl-Modus (z. B. Transport) als Bedienelemente
-      this.dispatchEvent(new CustomEvent('button', { detail: { cc: a } }));
+      if (b > 0) this.dispatchEvent(new CustomEvent('button', { detail: { cc: a } }));
+      this.#pedal('ic' + a, b);
     }
+  }
+
+  // Pedal-Ereignis nur bei Wechsel zwischen getreten und losgelassen. key: CC-Nummer, 'ic…' = vom InControl-Port
+  #pedal(key, value) {
+    this.pedalState ??= {};
+    const down = value >= 64;
+    if (down === !!this.pedalState[key]) return;
+    this.pedalState[key] = down;
+    this.dispatchEvent(new CustomEvent('pedal', { detail: { key, down } }));
   }
 
   #send(bytes) {
