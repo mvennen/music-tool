@@ -235,13 +235,32 @@ addEventListener('keydown', e => {
 // ---------- Anzeige, LEDs, Display ----------
 const litKeys = new Map();
 let lastMeasure = -1;
+// Tasten-LEDs: hell zum Anschlagen, gedimmt solange die Note laut Notenwert weiterklingt.
+// Kommt dieselbe Taste gleich noch einmal dran, geht die LED kurz aus und dann wieder hell an,
+// damit man den neuen Anschlag sieht. Beim Farbwechsel erst ausschalten: so nimmt das Keyboard die neue Farbe sicher an.
+const litNote = new Map(), gapUntil = new Map();
+const RETRIGGER_MS = 120;
 function syncLeds() {
   const kind = n => (n.hand === 'R' ? 'right' : 'left');
+  const now = performance.now();
   const want = new Map(player.held.map(n => [n.pitch, ledColor(kind(n), cfg.ledHold)]));
-  for (const n of player.expected) want.set(n.pitch, ledColor(kind(n), cfg.ledStrike));
+  for (const n of player.expected) {
+    want.set(n.pitch, ledColor(kind(n), cfg.ledStrike));
+    const before = litNote.get(n.pitch);
+    if (before !== n && litKeys.has(n.pitch) && before) {
+      gapUntil.set(n.pitch, now + RETRIGGER_MS);
+      setTimeout(update, RETRIGGER_MS + 10);
+    }
+    litNote.set(n.pitch, n);
+  }
+  for (const [p, until] of gapUntil) if (until > now) want.delete(p); else gapUntil.delete(p);
   for (const [p, c] of want) if (!c) want.delete(p);
-  for (const [p] of litKeys) if (!want.has(p)) { midi.keyLed(p, 0); litKeys.delete(p); }
-  for (const [p, c] of want) if (litKeys.get(p) !== c) { midi.keyLed(p, c); litKeys.set(p, c); }
+  for (const [p] of litKeys) if (!want.has(p)) { midi.keyLed(p, 0); litKeys.delete(p); if (!gapUntil.has(p)) litNote.delete(p); }
+  for (const [p, c] of want) {
+    if (litKeys.get(p) === c) continue;
+    if (litKeys.has(p)) midi.keyLed(p, 0);
+    midi.keyLed(p, c); litKeys.set(p, c);
+  }
 }
 const statsText = () => player.mode === 'listen' ? 'Vorspielen' : `${player.stats.hits} richtig, ${player.stats.wrong} daneben` + (player.mode === 'play' ? `, ${player.stats.misses} verpasst` : '');
 
