@@ -254,11 +254,17 @@ function syncLeds() {
     litNote.set(n.pitch, n);
   }
   for (const [p, until] of gapUntil) if (until > now) want.delete(p); else gapUntil.delete(p);
+  // Verpasster Ton im Akkord: blinkt (Wert mit 'f' davor = blinken)
+  for (const n of player.missing) if (want.has(n.pitch) && want.get(n.pitch)) want.set(n.pitch, 'f' + want.get(n.pitch));
   for (const [p, c] of want) if (!c) want.delete(p);
-  for (const [p] of litKeys) if (!want.has(p)) { midi.keyLed(p, 0); litKeys.delete(p); if (!gapUntil.has(p)) litNote.delete(p); }
+  const isFlash = c => typeof c === 'string';
+  const off = p => { if (isFlash(litKeys.get(p))) midi.keyLed(p, 0, true); midi.keyLed(p, 0); };
+  for (const [p] of litKeys) if (!want.has(p)) { off(p); litKeys.delete(p); if (!gapUntil.has(p)) litNote.delete(p); }
   for (const [p, c] of want) {
     if (litKeys.get(p) === c) continue;
-    midi.keyLed(p, c); litKeys.set(p, c);
+    if (isFlash(litKeys.get(p)) && !isFlash(c)) midi.keyLed(p, 0, true); // Blinken beenden
+    if (isFlash(c)) midi.keyLed(p, +c.slice(1), true); else midi.keyLed(p, c);
+    litKeys.set(p, c);
   }
 }
 const statsText = () => player.mode === 'listen' ? 'Vorspielen' : `${player.stats.hits} richtig, ${player.stats.wrong} daneben` + (player.mode === 'play' ? `, ${player.stats.misses} verpasst` : '');
