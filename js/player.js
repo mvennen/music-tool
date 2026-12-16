@@ -65,11 +65,14 @@ export class Player extends EventTarget {
   }
 
   seek(t) {
-    this.pos = Math.max(0, t);
+    const want = Math.max(0, t);
+    this.pos = want;
     this.stepIndex = this.steps.findIndex(s => s.t >= this.pos - 1e-6);
     if (this.stepIndex < 0) this.stepIndex = this.steps.length;
     if (this.mode === 'learn' && this.currentStep) this.pos = this.currentStep.t;
     this.done = new Set();
+    // Lernen: gesprungen von want bis zum ersten eigenen Schritt (dazwischen liegen evtl. Töne der anderen Hand)
+    this.dispatchEvent(new CustomEvent('seeked', { detail: { from: want, to: this.pos } }));
     this.#emit();
   }
 
