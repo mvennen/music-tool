@@ -6,6 +6,8 @@
 - **Spielen:** läuft im eingestellten Tempo weiter und zählt Treffer.
 - **Melodie, Bass oder beides:** Die Auswahl „Melodie (rechts) / Beide / Bass (links)“ legt fest, was du übst. Mit „Andere Hand mitspielen“ (an/aus) spielt der Computer die andere Hand über den gewählten Ton, z. B. GarageBand: beim Spielen im Tempo, beim Lernen ab deinem Anschlag bis zum nächsten Schritt, mit Betonung auf den Zählzeiten und leicht schwankender Lautstärke wie von Hand. Am SL wechselst du mit Track ◀/▶.
 - **Zieltempo:** Pro Lied stellst du unter „Ziel … BPM“ das Tempo ein, das du erreichen willst. Die Vorgabe kommt aus dem Lied (Tempozahl oder Tempowort wie Moderato). Der Regler „Tempo“ ist dein Übungstempo in Prozent davon, daneben steht das tatsächliche Tempo. Tempowechsel im Lied werden mitgerechnet.
+- **Bögen und Dynamik:** Lieder können Binde- und Haltebögen sowie Dynamik (pp … ff, Crescendo/Diminuendo) enthalten. Das Notenblatt zeigt sie, und die Begleitung spielt entsprechend leiser oder lauter.
+- **Tasten-LEDs beim Lernen mit Begleitung:** Nach deinem Anschlag leuchtet der Ton, solange er klingen soll. Die nächsten Tasten leuchten erst, wenn die Begleitung dort angekommen ist.
 - **Pedale:** In den Einstellungen wählbar, was das Pedal in der Buchse „Sustain“ und in der Buchse „Footswitch“ tut: Takt zurück, zum Anfang, Start/Stopp, Haltepedal (der Spieler ignoriert es) oder nichts. Die Footswitch-Buchse wird einmal angelernt.
 - Tasten am Keyboard: Zurück = Takt zurück, Vor = Takt vor, Stop = anhalten bzw. zum Anfang, Play = Spielen/Anhören starten, Loop = Modus wechseln. Pfeil links: Takt zurück.
 - **Zum Anfang:** Knopf, Pos1 oder zweimal Stop am Keyboard (Stop, wenn es schon steht).
@@ -42,6 +44,7 @@
 
 Jede Stufe ist eine vollständige MusicXML-Partitur (ein Klavier-Part mit zwei Systemen, Akkordsymbole als `<harmony>`).
 Alle Stufen müssen dieselbe Taktanzahl haben, sonst zeigt der Spieler eine Warnung.
+Der Spieler liest daraus auch Tempo (`<sound tempo>` oder Tempowörter wie Moderato, Tempowechsel inklusive), Dynamik (`<dynamics>`, `<wedge>`) sowie Bögen (`<slur>`, `<tie>`). Beim Scan sollen Bögen und Dynamik aus den Noten übernommen werden; fehlen sie im Buch, schlägt die KI eine passende Dynamik vor.
 `tools/liedpaket.py` baut daraus das Beispiellied.
 
 Noten einscannen und vereinfachen passiert im Claude-Artefakt; der Austausch läuft später über Google Drive.

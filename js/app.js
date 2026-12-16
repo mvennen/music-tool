@@ -1,6 +1,6 @@
 import { Midi, COLORS, LEVELS, ledColor, PAD_LED, PADS_UP_LED, PADS_DOWN_LED } from './midi.js';
 import { settings, progress, library, accuracy, songPrefs, bookShelf } from './storage.js';
-import { measureOf, songLength } from './song.js';
+import { measureOf, songLength, velocityAt } from './song.js';
 import { Player } from './player.js';
 import { RollView } from './view.js';
 import { SheetView } from './sheet.js';
@@ -18,6 +18,7 @@ const view = new RollView($('roll'));
 const sheet = new SheetView($('sheet'));
 const link = new Link(); // Anzeige auf iPad/iPhone
 let lastPosSig = null, lastPosAt = 0;
+let learnClock = null; // Uhr der Begleitung im Lernmodus (siehe learnClockPos)
 let cfg = settings.get();
 player.tempo = cfg.tempo; $('tempo').value = cfg.tempo;
 player.mode = cfg.mode; player.hands = cfg.hands.split('');
@@ -391,8 +392,13 @@ const RETRIGGER_MS = 120;
 function syncLeds() {
   const kind = n => (n.hand === 'R' ? 'right' : 'left');
   const now = performance.now();
-  const want = new Map(player.held.map(n => [n.pitch, ledColor(kind(n), cfg.ledHold)]));
-  for (const n of player.expected) {
+  // Lernen mit Begleitung: bis die Begleitung beim nächsten eigenen Ton ist, leuchtet nur, was gerade noch klingen soll
+  const clock = learnClockPos();
+  const held = clock == null ? player.held
+    : player.song.notes.filter(n => player.hands.includes(n.hand) && n.t <= clock + 1e-6 && n.t + n.dur > clock + 1e-6);
+  const expected = clock == null ? player.expected : [];
+  const want = new Map(held.map(n => [n.pitch, ledColor(kind(n), cfg.ledHold)]));
+  for (const n of expected) {
     want.set(n.pitch, ledColor(kind(n), cfg.ledStrike));
     const before = litNote.get(n.pitch);
     if (before !== n && litKeys.has(n.pitch) && before) {
@@ -403,7 +409,7 @@ function syncLeds() {
   }
   for (const [p, until] of gapUntil) if (until > now) want.delete(p); else gapUntil.delete(p);
   // Verpasster Ton im Akkord: blinkt (Wert mit 'f' davor = blinken)
-  for (const n of player.missing) if (want.has(n.pitch) && want.get(n.pitch)) want.set(n.pitch, 'f' + want.get(n.pitch));
+  for (const n of clock == null ? player.missing : []) if (want.has(n.pitch) && want.get(n.pitch)) want.set(n.pitch, 'f' + want.get(n.pitch));
   for (const [p, c] of want) if (!c) want.delete(p);
   const isFlash = c => typeof c === 'string';
   const off = p => { if (isFlash(litKeys.get(p))) midi.keyLed(p, 0, true); midi.keyLed(p, 0); };
@@ -476,6 +482,7 @@ addEventListener('pagehide', () => { midi.clearKeyLeds(); midi.setLightGuide(fal
   view.draw(player);
   if (player.song) sheet.update(player.pos, player.expected, player.held);
   sendPos();
+  if (learnClock) syncLeds(); // LEDs folgen der Begleitung (siehe learnClock)
   requestAnimationFrame(loop);
 })();
 
@@ -781,9 +788,9 @@ fillSoundSel();
 function humanVel(n) {
   const bpmM = player.song.beatsPerMeasure || 4;
   const inBar = ((n.t % bpmM) + bpmM) % bpmM;
-  const accent = inBar < 1e-3 ? 10 : Math.abs(inBar - Math.round(inBar)) < 1e-3 ? 4 : 0;
-  const base = n.hand === 'L' ? 64 : 78;
-  return Math.max(30, Math.min(120, Math.round(base + accent + (Math.random() - 0.5) * 12)));
+  const accent = inBar < 1e-3 ? 6 : Math.abs(inBar - Math.round(inBar)) < 1e-3 ? 2 : -2;
+  const base = velocityAt(player.song, n.t) - (n.hand === 'L' ? 10 : 0); // Dynamik aus dem Lied, Bass etwas leiser
+  return Math.max(20, Math.min(124, Math.round(base + accent + (Math.random() - 0.5) * 10)));
 }
 const accompOn = () => cfg.accomp !== false && player.hands.length < 2;
 $('accomp').checked = cfg.accomp !== false;
@@ -805,14 +812,24 @@ function scheduleAccomp(from, to) {
     if (delay <= 1) x.play(); else { x.id = setTimeout(x.play, delay); accompTimers.push(x); }
   }
 }
+// Uhr der Begleitung im Lernmodus: von from (eigener Anschlag) bis to (nächster eigener Ton) im eingestellten Tempo
+function learnClockPos() {
+  if (!learnClock || player.mode !== 'learn' || !player.song) return null;
+  const p = learnClock.from + (performance.now() - learnClock.t0) / learnClock.msPerBeat;
+  if (p >= learnClock.to - 1e-6) { learnClock = null; return null; }
+  return p;
+}
 player.addEventListener('step', e => {
+  learnClock = null;
   if (player.mode !== 'learn' || !accompOn()) return;
+  learnClock = { from: e.detail.from, to: e.detail.to, t0: performance.now(), msPerBeat: player.msPerBeat(e.detail.from) };
   flushAccomp();
   scheduleAccomp(e.detail.from, e.detail.to);
 });
 // Nach einem Sprung (z. B. zum Anfang): Töne der anderen Hand vor dem ersten eigenen Ton gleich vorspielen
 player.addEventListener('seeked', e => {
   clearAccomp();
+  learnClock = null;
   const { from, to } = e.detail;
   if (player.mode !== 'learn' || !accompOn() || !player.song || to - from < 1e-6) return;
   // nicht weiter als bis zum Anfang des Takts mit dem ersten eigenen Ton zurück

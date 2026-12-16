@@ -11,6 +11,8 @@ export function normalizeSong(raw) {
     source: raw.source || '',
     level: raw.level ?? null,
     bpm: raw.bpm || 90,
+    dynamics: raw.dynamics || [], // [{t, mark}] mit mark = pp, p, mp, mf, f, ff …
+    wedges: raw.wedges || [],     // [{t, end, kind: 'cresc'|'dim'}]
     tempos: raw.tempos?.length ? raw.tempos : [{ t: 0, bpm: raw.bpm || 90 }], // Tempowechsel: [{t, bpm}]
     beatsPerMeasure: raw.beatsPerMeasure || 4,
     measures: raw.measures || 0,
@@ -26,6 +28,24 @@ export function bpmAt(song, t) {
   let bpm = song.tempos?.[0]?.bpm || song.bpm || 90;
   for (const x of song.tempos || []) { if (x.t <= t + 1e-6) bpm = x.bpm; else break; }
   return bpm;
+}
+
+// Lautstärke (MIDI-Anschlag 1-127) an Position t laut Dynamik im Lied; Gabeln laufen zum nächsten Zeichen
+const DYN_VEL = { ppp: 28, pp: 38, p: 52, mp: 66, mf: 80, f: 96, ff: 110, fff: 120 };
+export function velocityAt(song, t) {
+  const marks = song.dynamics || [];
+  let v = 72, vt = -1;
+  for (const d of marks) { if (d.t <= t + 1e-6) { v = DYN_VEL[d.mark] ?? v; vt = d.t; } else break; }
+  for (const w of song.wedges || []) {
+    if (w.t < vt - 1e-6 || w.t > t + 1e-6) continue;
+    const end = w.end ?? w.t + (song.beatsPerMeasure || 4);
+    const next = marks.find(d => d.t > w.t + 1e-6);
+    let target = next ? DYN_VEL[next.mark] : null;
+    if (target == null || (w.kind === 'cresc' ? target <= v : target >= v)) target = v + (w.kind === 'cresc' ? 16 : -16);
+    const k = Math.min(1, Math.max(0, (t - w.t) / Math.max(0.25, end - w.t)));
+    v = v + (target - v) * k;
+  }
+  return Math.round(Math.max(20, Math.min(124, v)));
 }
 
 // Übliche Tempo-Angaben, falls ein Lied nur das Wort und keine Zahl hat (Mittelwerte)
@@ -63,6 +83,7 @@ export function parseMusicXML(text) {
   const notes = [];
   let bpm = 0, beatsPerMeasure = 4, measures = 0;
   const tempos = []; // {t, bpm}
+  const dynamics = [], wedges = [];
   const addTempo = (t, v) => { if (!v || tempos.some(x => Math.abs(x.t - t) < 1e-6)) return; tempos.push({ t, bpm: v }); };
   const keys = []; // Tonarten: {t, fifths, mode}
   const open = new Map(); // gebundene Noten: pitch -> Note
@@ -90,6 +111,14 @@ export function parseMusicXML(text) {
           const word = tag === 'direction' ? q(el, 'direction-type > words') || '' : '';
           const v = tempo ? Math.round(+tempo) : tempoFromWord(word);
           if (v && partIndex === 0) { addTempo(measureStart + pos, v); if (!bpm) bpm = v; }
+          if (tag === 'direction' && partIndex === 0) {
+            const at = measureStart + pos + (+(q(el, 'offset') || 0)) / divisions;
+            const dyn = el.querySelector('direction-type > dynamics > *');
+            if (dyn) dynamics.push({ t: at, mark: dyn.tagName });
+            const wedge = el.querySelector('direction-type > wedge')?.getAttribute('type');
+            if (wedge === 'crescendo' || wedge === 'diminuendo') wedges.push({ t: at, end: null, kind: wedge === 'crescendo' ? 'cresc' : 'dim' });
+            else if (wedge === 'stop') { const w = [...wedges].reverse().find(x => x.end == null); if (w) w.end = at; }
+          }
         } else if (tag === 'backup') {
           pos -= +q(el, 'duration') / divisions;
         } else if (tag === 'forward') {
@@ -126,7 +155,8 @@ export function parseMusicXML(text) {
   if (!keys.length) keys.push({ t: 0, fifths: 0, mode: 'major' });
   tempos.sort((a, b) => a.t - b.t);
   if (tempos.length && tempos[0].t > 1e-6) tempos.unshift({ t: 0, bpm: tempos[0].bpm });
-  return normalizeSong({ title, composer, bpm: bpm || 90, tempos, beatsPerMeasure, measures, keys, notes });
+  dynamics.sort((a, b) => a.t - b.t); wedges.sort((a, b) => a.t - b.t);
+  return normalizeSong({ title, composer, bpm: bpm || 90, tempos, dynamics, wedges, beatsPerMeasure, measures, keys, notes });
 }
 
 export const NOTE_NAMES = ['C', 'Cis', 'D', 'Dis', 'E', 'F', 'Fis', 'G', 'Gis', 'A', 'B', 'H'];
