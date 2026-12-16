@@ -473,9 +473,19 @@ player.addEventListener('change', () => {
   soundPos = pos;
 });
 
-// ---------- Version (version.json schreibt eine GitHub-Action nach jedem Push) ----------
-fetch('version.json', { cache: 'no-store' }).then(r => r.json()).then(v => {
-  if (!v.hash) return;
-  const d = new Date(v.date);
-  $('version').textContent = `Version ${v.hash} · ${d.toLocaleDateString('de-DE')} ${d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}`;
-}).catch(() => {});
+// ---------- Version ----------
+// Geladen ist der Stand aus index.html (meta version, schreibt tools/version.py). version.json ist immer der neueste
+// Stand auf dem Server; weichen beide ab, gibt es einen neueren Stand, den der Browser noch nicht geladen hat.
+(() => {
+  const meta = document.querySelector('meta[name="version"]');
+  const fmt = (h, date) => { const d = new Date(date); return `Version ${h} · ${d.toLocaleDateString('de-DE')} ${d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}`; };
+  if (meta) $('version').textContent = fmt(meta.content, meta.dataset.date);
+  fetch('version.json', { cache: 'no-store' }).then(r => r.json()).then(v => {
+    if (!v.hash) return;
+    if (!meta) { $('version').textContent = fmt(v.hash, v.date); return; }
+    if (v.hash !== meta.content) {
+      $('version').innerHTML = `${esc(fmt(meta.content, meta.dataset.date))} · <a href="#" id="reloadNew">neue Version ${esc(v.hash)}, neu laden</a>`;
+      $('reloadNew').onclick = e => { e.preventDefault(); location.reload(); };
+    }
+  }).catch(() => {});
+})();
