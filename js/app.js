@@ -472,3 +472,10 @@ player.addEventListener('change', () => {
   }
   soundPos = pos;
 });
+
+// ---------- Version (version.json schreibt eine GitHub-Action nach jedem Push) ----------
+fetch('version.json', { cache: 'no-store' }).then(r => r.json()).then(v => {
+  if (!v.hash) return;
+  const d = new Date(v.date);
+  $('version').textContent = `Version ${v.hash} · ${d.toLocaleDateString('de-DE')} ${d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}`;
+}).catch(() => {});
