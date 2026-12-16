@@ -83,6 +83,14 @@ export class Player extends EventTarget {
     this.seek(m * bpmM);
   }
 
+  // Ein Takt vor (Vorspul-Taste am Keyboard)
+  forward() {
+    if (!this.song) return;
+    const bpmM = this.song.beatsPerMeasure;
+    const next = (measureOf(this.song, this.pos) + 1) * bpmM;
+    if (next < this.length) this.seek(next);
+  }
+
   noteOn(pitch) {
     if (!this.song || this.mode === 'listen') return;
     if (this.mode === 'learn') {
