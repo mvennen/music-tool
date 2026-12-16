@@ -169,10 +169,27 @@ midi.addEventListener('ports', e => {
 });
 midi.addEventListener('noteon', e => { view.pressed.add(e.detail.pitch); player.noteOn(e.detail.pitch); });
 midi.addEventListener('noteoff', e => { view.pressed.delete(e.detail.pitch); player.noteOff(e.detail.pitch); });
-midi.addEventListener('pedal', () => player.back());
+// Pedale: was sie tun, steht in den Einstellungen. Haltepedal = der Spieler reagiert nicht, das Pedal hält nur den Klang.
+let learnFoot = false;
+const PEDAL_ACTIONS = { back: () => player.back(), start: () => toStart(), play: () => togglePlay() };
+midi.addEventListener('pedal', e => {
+  const { key, down } = e.detail;
+  if (learnFoot && down && key !== '64') {
+    learnFoot = false;
+    cfg = settings.set({ footCC: key });
+    showFootCC();
+    return;
+  }
+  const action = key === '64' ? cfg.pedalSustain : key === cfg.footCC ? cfg.pedalFoot : null;
+  if (!action) return;
+  if (action === 'sustain') { sound.sustain(down); return; }
+  if (down) PEDAL_ACTIONS[action]?.();
+});
 midi.addEventListener('button', e => {
   if (e.detail.cc === 115) togglePlay();        // Play
-  else if (e.detail.cc === 114) player.stop();  // Stop
+  else if (e.detail.cc === 114) {               // Stop; steht es schon (also zweimal Stop): zum Anfang
+    if (player.running) player.stop(); else toStart();
+  }
   else if (e.detail.cc === 112) player.back();  // Rewind
 });
 
@@ -203,10 +220,13 @@ $('tempoVal').textContent = Math.round(player.tempo * 100) + ' %';
 const togglePlay = () => player.toggle();
 $('play').onclick = togglePlay;
 $('back').onclick = () => player.back();
+function toStart() { player.stop(); player.seek(0); }
+$('start').onclick = toStart;
 addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
   if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
   if (e.code === 'ArrowLeft') { e.preventDefault(); player.back(); }
+  if (e.code === 'Home') { e.preventDefault(); toStart(); }
   if (e.code === 'ArrowUp') { e.preventDefault(); setLevel(levelIdx + 1); }
   if (e.code === 'ArrowDown') { e.preventDefault(); setLevel(levelIdx - 1); }
 });
@@ -314,6 +334,18 @@ function previewLeds() {
 $('ledStrike').onchange = e => { cfg = settings.set({ ledStrike: +e.target.value }); litKeys.clear(); previewLeds(); };
 $('ledHold').onchange = e => { cfg = settings.set({ ledHold: +e.target.value }); litKeys.clear(); previewLeds(); };
 $('ledTest').onclick = previewLeds;
+const PEDAL_LABELS = [['back', 'Takt zurück'], ['start', 'Zum Anfang'], ['play', 'Start/Stopp'], ['sustain', 'Haltepedal (Sustain)'], ['off', 'Nichts']];
+for (const id of ['pedalSustain', 'pedalFoot']) {
+  $(id).innerHTML = PEDAL_LABELS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+  $(id).value = cfg[id];
+  $(id).onchange = e => { cfg = settings.set({ [id]: e.target.value }); };
+}
+function showFootCC() {
+  $('footLearn').textContent = learnFoot ? 'Jetzt das Pedal treten …' : 'Footswitch erkennen';
+  $('footInfo').textContent = cfg.footCC === null ? 'noch nicht erkannt' : `erkannt (CC ${String(cfg.footCC).replace('ic', '')})`;
+}
+$('footLearn').onclick = () => { learnFoot = !learnFoot; showFootCC(); };
+showFootCC();
 $('clearProgress').onclick = () => {
   if ($('clearProgress').dataset.armed) { progress.clear(); $('clearProgress').textContent = 'Erfolge gelöscht'; delete $('clearProgress').dataset.armed; }
   else { $('clearProgress').dataset.armed = '1'; $('clearProgress').textContent = 'Wirklich löschen?'; }

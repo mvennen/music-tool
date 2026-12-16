@@ -4,7 +4,9 @@
 
 - **Lernen:** wartet, bis du die richtigen Tasten drückst.
 - **Spielen:** läuft im eingestellten Tempo weiter und zählt Treffer.
-- **Fußschalter** (Buchse „Sustain“), Pfeil links oder Rewind am Keyboard: einen Takt zurück.
+- **Pedale:** In den Einstellungen wählbar, was das Pedal in der Buchse „Sustain“ und in der Buchse „Footswitch“ tut: Takt zurück, zum Anfang, Start/Stopp, Haltepedal (der Spieler ignoriert es) oder nichts. Die Footswitch-Buchse wird einmal angelernt.
+- Pfeil links oder Rewind am Keyboard: einen Takt zurück.
+- **Zum Anfang:** Knopf, Pos1 oder zweimal Stop am Keyboard (Stop, wenn es schon steht).
 - Die nächsten Noten leuchten auf der Bildschirm-Klaviatur, auf den Tasten-LEDs (wenn das Keyboard im InControl-Modus ist) und das Display zeigt Titel und Takt.
 - **Notenblatt oder Notenbahn** (umschaltbar): Im Notenblatt läuft ein Cursor mit, die Noten zum Anschlagen sind blau (rechts) bzw. grün (links).
 - **Stufen-Slider:** Lieder bringen bis zu 5 vorab berechnete Stufen mit (1 Melodie, 2 Melodie + Bass, 3 Melodie + Akkorde, 4 Leichte Begleitung, 5 Original). Beim Wechsel (auch mit ↑/↓) bleibt man im selben Takt.

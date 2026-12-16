@@ -32,6 +32,13 @@ export class Sound {
     } catch (e) { console.warn('MIDI-Ausgang:', e); }
   }
 
+  // Haltepedal an den MIDI-Ausgang weitergeben (der Browser-Klang kennt kein Pedal)
+  sustain(down) {
+    if (this.output && this.target !== 'browser' && this.target !== 'off') {
+      try { this.output.send([0xB0, 64, down ? 127 : 0]); } catch (e) { /* Ausgang weg */ }
+    }
+  }
+
   allOff() {
     for (const v of this.voices.values()) v.stop();
     this.voices.clear();
