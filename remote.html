@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Musik Tool – Anzeige</title>
+<!-- version:start -->
+<!-- version:end -->
+<link rel="stylesheet" href="css/app.css">
+<script src="vendor/osmd/opensheetmusicdisplay.min.js" defer></script>
+<script src="vendor/peerjs/peerjs.min.js" defer></script>
+</head>
+<body class="remote">
+<header>
+  <div class="title">
+    <h1 id="songTitle">Musik Tool</h1>
+    <p id="songSub" class="mute">Anzeige für iPad und iPhone</p>
+  </div>
+  <span id="state" class="pill">Verbinde …</span>
+</header>
+<main id="main" class="sheet">
+  <div id="sheet" aria-label="Notenblatt"><p id="msg" class="mute"></p></div>
+</main>
+<footer>
+  <span id="pos">Takt –</span>
+  <span class="mute">Tippe auf eine Note, dann springt der Laptop dorthin.</span>
+</footer>
+<script type="module" src="js/viewer.js"></script>
+</body>
+</html>
