@@ -4,7 +4,7 @@
 
 - **Lernen:** wartet, bis du die richtigen Tasten drückst.
 - **Spielen:** läuft im eingestellten Tempo weiter und zählt Treffer.
-- **Melodie, Bass oder beides:** Die Auswahl „Melodie (rechts) / Beide / Bass (links)“ legt fest, was du übst. Im Modus „Spielen“ spielt der Spieler die andere Hand mit dem gewählten Ton mit. Am SL wechselst du mit Track ◀/▶.
+- **Melodie, Bass oder beides:** Die Auswahl „Melodie (rechts) / Beide / Bass (links)“ legt fest, was du übst. Mit „Andere Hand mitspielen“ (an/aus) spielt der Computer die andere Hand über den gewählten Ton, z. B. GarageBand: beim Spielen im Tempo, beim Lernen ab deinem Anschlag bis zum nächsten Schritt, mit Betonung auf den Zählzeiten und leicht schwankender Lautstärke wie von Hand. Am SL wechselst du mit Track ◀/▶.
 - **Pedale:** In den Einstellungen wählbar, was das Pedal in der Buchse „Sustain“ und in der Buchse „Footswitch“ tut: Takt zurück, zum Anfang, Start/Stopp, Haltepedal (der Spieler ignoriert es) oder nichts. Die Footswitch-Buchse wird einmal angelernt.
 - Tasten am Keyboard: Zurück = Takt zurück, Vor = Takt vor, Stop = anhalten bzw. zum Anfang, Play = Spielen/Anhören starten, Loop = Modus wechseln. Pfeil links: Takt zurück.
 - **Zum Anfang:** Knopf, Pos1 oder zweimal Stop am Keyboard (Stop, wenn es schon steht).

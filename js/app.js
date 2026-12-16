@@ -263,7 +263,7 @@ async function connectMidi() {
   }
 }
 $('connect').onclick = connectMidi;
-window.__midi = midi; // Fehlersuche in der Konsole: __midi.diag
+window.__midi = midi; window.__player = player; // Fehlersuche in der Konsole: __midi.diag
 midi.addEventListener('ports', e => {
   const { inputs, sl, changed } = e.detail;
   const keys = inputs.length > 0;
@@ -753,19 +753,52 @@ midi.addEventListener('ports', fillSoundSel);
 midi.addEventListener('ports', () => syncPads());
 fillSoundSel();
 
-let soundPos = null;
+// ---------- Begleitung: die Hand, die man nicht übt, spielt der Computer ----------
+// Wie von Hand gespielt: Lautstärke nach Hand und Taktschwerpunkt, mit kleinen Schwankungen.
+function humanVel(n) {
+  const bpmM = player.song.beatsPerMeasure || 4;
+  const inBar = ((n.t % bpmM) + bpmM) % bpmM;
+  const accent = inBar < 1e-3 ? 10 : Math.abs(inBar - Math.round(inBar)) < 1e-3 ? 4 : 0;
+  const base = n.hand === 'L' ? 64 : 78;
+  return Math.max(30, Math.min(120, Math.round(base + accent + (Math.random() - 0.5) * 12)));
+}
+const accompOn = () => cfg.accomp !== false && player.hands.length < 2;
+$('accomp').checked = cfg.accomp !== false;
+$('accomp').onchange = e => { cfg = settings.set({ accomp: e.target.checked }); if (!e.target.checked) clearAccomp(); };
+
+// Lernen: hat man einen Schritt geschafft, spielt der Computer die Töne der anderen Hand bis zum nächsten Schritt,
+// im eingestellten Tempo ab dem eigenen Anschlag
+let accompTimers = [];
+function clearAccomp() { accompTimers.forEach(clearTimeout); accompTimers = []; }
+player.addEventListener('step', e => {
+  if (player.mode !== 'learn' || !accompOn()) return;
+  const { from, to } = e.detail;
+  const msPerBeat = 60000 / (player.song.bpm * player.tempo);
+  for (const n of player.song.notes) {
+    if (player.hands.includes(n.hand) || n.t < from - 1e-6 || n.t >= to - 1e-6) continue;
+    const delay = (n.t - from) * msPerBeat + (n.t > from ? (Math.random() - 0.5) * 16 : 0);
+    const play = () => sound.play(n.pitch, n.dur * msPerBeat, humanVel(n));
+    if (delay <= 1) play(); else accompTimers.push(setTimeout(play, delay));
+  }
+});
+
+let soundPos = null, lastSeekPos = 0;
 player.addEventListener('change', () => {
+  // Springen oder Moduswechsel: angefangene Begleitung abbrechen
+  if (player.mode === 'learn' && player.pos < lastSeekPos - 1e-6) clearAccomp();
+  lastSeekPos = player.pos;
   if (!player.song || !player.running || player.mode === 'learn') {
     if (soundPos !== null) { sound.allOff(); soundPos = null; }
     return;
   }
+  clearAccomp();
   const pos = player.pos;
   if (soundPos === null || pos < soundPos - 1e-6 || pos - soundPos > 2) { sound.allOff(); soundPos = pos - 1e-6; }
   const msPerBeat = 60000 / (player.song.bpm * player.tempo);
   for (const n of player.song.notes) {
     if (n.t <= soundPos || n.t > pos) continue;
     const mine = player.hands.includes(n.hand);
-    if (player.mode === 'listen' ? mine : !mine) sound.play(n.pitch, n.dur * msPerBeat);
+    if (player.mode === 'listen' ? mine : !mine && accompOn()) sound.play(n.pitch, n.dur * msPerBeat, humanVel(n));
   }
   soundPos = pos;
 });

@@ -19,6 +19,7 @@ export const DEFAULT_SETTINGS = {
   pedalSustain: 'back', // Pedal in der Sustain-Buchse (CC64): 'back', 'start', 'play', 'sustain' oder 'off'
   pedalFoot: 'start',    // Pedal in der Footswitch-Buchse
   footCC: null,          // CC-Nummer der Footswitch-Buchse, wird angelernt
+  accomp: true,          // Die Hand, die man nicht übt, spielt der Computer mit (Spielen und Lernen)
 };
 
 export const settings = {
