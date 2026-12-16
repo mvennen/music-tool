@@ -269,6 +269,19 @@ function syncLeds() {
 }
 const statsText = () => player.mode === 'listen' ? 'Vorspielen' : `${player.stats.hits} richtig, ${player.stats.wrong} daneben` + (player.mode === 'play' ? `, ${player.stats.misses} verpasst` : '');
 
+// Titel auf zwei Zeilen à 9 Zeichen, möglichst an Wortgrenzen
+function wrap9(t) {
+  const lines = ['', ''];
+  let i = 0;
+  for (const w of t.split(/\s+/)) {
+    const next = lines[i] ? lines[i] + ' ' + w : w;
+    if (next.length <= 9) lines[i] = next;
+    else if (i === 0 && lines[0]) { i = 1; lines[1] = w.slice(0, 9); }
+    else { lines[i] = next.slice(0, 9); if (i === 0) { i = 1; lines[1] = next.slice(9, 18); } }
+  }
+  return lines;
+}
+
 function update() {
   if (!player.song) return;
   syncLeds();
@@ -277,7 +290,10 @@ function update() {
   $('stats').textContent = statsText();
   $('play').textContent = player.running ? 'Stopp' : 'Start';
   syncHandScreens();
-  if (m !== lastMeasure) { lastMeasure = m; midi.notify(player.song.title, `Takt ${m}`); }
+  // Mitteldisplay: Lied, Takt und Stufe bleiben stehen (die kurze Einblendung von notify verschwand nach der ersten Note)
+  const total = player.song.measures || measureOf(player.song, player.length - 1e-6) + 1;
+  const [t1, t2] = wrap9(player.song.title || '');
+  midi.centerScreen([t1, t2, `Takt ${m}/${total}`, player.song.level ? `Stufe ${player.song.level}` : ''], [24, 96, 99]);
 }
 player.addEventListener('change', update);
 
