@@ -27,7 +27,7 @@
 - **Anhören:** spielt das Lied im eingestellten Tempo vor. Beim **Spielen** erklingt die Hand, die du gerade nicht spielst, als Begleitung.
 - **Ton:** im Browser oder als MIDI an einen anderen Ausgang. Am Mac geht das über den IAC-Treiber: Audio-MIDI-Setup öffnen, Fenster › MIDI-Studio einblenden, IAC-Treiber doppelklicken, „Gerät ist online“ ankreuzen. GarageBand empfängt den IAC-Bus dann automatisch und spielt die Noten mit dem gewählten Instrument.
 - **Klick auf eine Note** im Notenblatt: ab dort geht es weiter.
-- **Meine Lieder:** Jedes geöffnete Lied bleibt im Browser gespeichert (IndexedDB) und lässt sich dort wieder öffnen oder löschen. Ein Lied mit gleichem Titel ersetzt das alte.
+- **Meine Lieder:** Jedes geöffnete Lied bleibt im Browser gespeichert (IndexedDB) und lässt sich dort wieder öffnen oder löschen. Ein Lied mit gleichem Titel wird eine neue Version (siehe Versionen).
 - Lieder als `.json` (eigenes Format, siehe unten und `songs/`) oder unkomprimiertes MusicXML (`.musicxml`/`.xml`).
 
 ## Liedformat (Version 2)
