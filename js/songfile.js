@@ -35,9 +35,10 @@ export function levelSong(pkg, levelNo, tr = { semis: 0, steps: 0 }) {
   if (!pkg.levels.length) return { ...normalizeSong(pkg.legacy), xml: null, level: null, levelName: '' };
   const lv = pkg.levels.find(l => l.level === levelNo) || pkg.levels[pkg.levels.length - 1];
   let byKey = cache.get(pkg); if (!byKey) cache.set(pkg, byKey = new Map());
-  const key = `${lv.level}|${tr.semis}|${tr.steps}`;
+  const oct = { r: tr.r || 0, l: tr.l || 0 };
+  const key = `${lv.level}|${tr.semis}|${tr.steps}|${oct.r}|${oct.l}`;
   if (!byKey.has(key)) {
-    const xml = transposeMusicXML(lv.musicxml, tr.semis, tr.steps);
+    const xml = transposeMusicXML(lv.musicxml, tr.semis, tr.steps, oct);
     const s = parseMusicXML(xml);
     byKey.set(key, {
       ...s, xml, level: lv.level, levelName: lv.name, description: lv.description,

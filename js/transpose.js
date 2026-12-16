@@ -32,37 +32,63 @@ export function spellingFor(semis, keys) {
   return best;
 }
 
-// Tonart-Angebote für ein Lied: Original plus die Tonarten mit den wenigsten schwarzen Tasten.
-// songs: alle Stufen (gleiche Tonart), range: spielbarer Tastenbereich
-export function keyOptions(songs, { lo = 36, hi = 96, count = 3 } = {}) {
+// Tonart-Angebote für ein Lied: das Original und jede andere Tonart, die auf die Tasten passt.
+// Pro Tonart wird die Lage gewählt, die passt (zum Beispiel 3 Halbtöne höher oder 9 tiefer), bei Gleichstand die nähere.
+// songs: alle Stufen eines Lieds, range: spielbarer Tastenbereich. easier = weniger schwarze Tasten als das Original.
+export function keyOptions(songs, { lo = 36, hi = 96 } = {}) {
   const keys = songs[0]?.keys?.length ? songs[0].keys : [{ t: 0, fifths: 0, mode: 'major' }];
   const pitches = songs.flatMap(s => s.notes.map(n => n.pitch));
   if (!pitches.length) return [];
   const min = Math.min(...pitches), max = Math.max(...pitches);
   const blackShare = semis => pitches.filter(p => BLACK.has((((p + semis) % 12) + 12) % 12)).length / pitches.length;
+  const fits = semis => min + semis >= lo && max + semis <= hi;
   const describe = (semis, steps) => {
     const f = fifthsShift(semis, steps);
     const names = [];
     for (const k of keys) { const n = keyName(k.fifths + f, k.mode); if (names[names.length - 1] !== n) names.push(n); }
     return {
       semis, steps,
-      label: names.join(' → '),
+      label: names.length > 2 ? `${names[0]} (+${names.length - 1} Wechsel)` : names.join(' → '),
       signature: signatureText(keys[0].fifths + f),
       black: Math.round(100 * blackShare(semis)),
-      fits: min + semis >= lo && max + semis <= hi,
     };
   };
   const original = { ...describe(0, 0), original: true };
   const others = [];
-  for (let semis = -6; semis <= 6; semis++) {
-    if (!semis) continue;
+  for (let pc = 1; pc < 12; pc++) {
+    const semis = [pc, pc - 12].filter(fits).sort((a, b) => Math.abs(a) - Math.abs(b))[0];
+    if (semis === undefined) continue;
     const sp = spellingFor(semis, keys);
-    if (sp.worst > 6) continue;
+    if (sp.worst > 7) continue;
     const o = describe(semis, sp.steps);
-    if (o.fits) others.push(o);
+    o.easier = o.black < original.black;
+    others.push(o);
   }
   others.sort((a, b) => a.black - b.black || Math.abs(a.semis) - Math.abs(b.semis));
-  return [original, ...others.filter(o => o.black < original.black).slice(0, count)];
+  return [original, ...others];
+}
+
+// Lagen: ganze Oktaven für beide Hände oder eine Hand. Nur Lagen, die nach dem Transponieren auf die Tasten passen.
+const REGISTERS = [
+  { r: 0, l: 0, label: 'Wie notiert' },
+  { r: 1, l: 1, label: 'Beide Hände 1 Oktave höher' },
+  { r: -1, l: -1, label: 'Beide Hände 1 Oktave tiefer' },
+  { r: 1, l: 0, label: 'Rechte Hand 1 Oktave höher' },
+  { r: -1, l: 0, label: 'Rechte Hand 1 Oktave tiefer' },
+  { r: 0, l: 1, label: 'Linke Hand 1 Oktave höher' },
+  { r: 0, l: -1, label: 'Linke Hand 1 Oktave tiefer' },
+  { r: -1, l: 1, label: 'Hände näher zusammen' },
+  { r: 1, l: -1, label: 'Hände weiter auseinander' },
+];
+
+export function registerOptions(songs, semis = 0, { lo = 36, hi = 96 } = {}) {
+  const span = hand => {
+    const p = songs.flatMap(s => s.notes.filter(n => n.hand === hand).map(n => n.pitch + semis));
+    return p.length ? [Math.min(...p), Math.max(...p)] : null;
+  };
+  const R = span('R'), L = span('L');
+  const ok = (sp, oct) => !sp || (sp[0] + 12 * oct >= lo && sp[1] + 12 * oct <= hi);
+  return REGISTERS.filter(g => (g.r === 0 || R) && (g.l === 0 || L) && ok(R, g.r) && ok(L, g.l));
 }
 
 function setChild(parent, tag, value, before) {
@@ -84,8 +110,9 @@ function movePitch(step, alter, octave, semis, steps) {
   return { step: STEPS[newStep], alter: midi - (12 * newOct + BASE[newStep]), octave: newOct };
 }
 
-export function transposeMusicXML(text, semis, steps) {
-  if (!semis && !steps) return text;
+// oct: Oktaven pro Hand {r, l}; Notensystem 1 = rechte Hand, 2 = linke Hand
+export function transposeMusicXML(text, semis, steps, oct = { r: 0, l: 0 }) {
+  if (!semis && !steps && !oct.r && !oct.l) return text;
   const doc = new DOMParser().parseFromString(text, 'application/xml');
   if (doc.querySelector('parsererror')) throw new Error('Die Datei ist kein gültiges MusicXML.');
   const num = (el, tag) => +(el.querySelector(':scope > ' + tag)?.textContent || 0);
@@ -93,9 +120,10 @@ export function transposeMusicXML(text, semis, steps) {
   for (const p of doc.querySelectorAll('note > pitch')) {
     const step = p.querySelector('step').textContent.trim();
     const r = movePitch(step, num(p, 'alter'), num(p, 'octave'), semis, steps);
+    const staff = +(p.parentElement.querySelector(':scope > staff')?.textContent || 1);
     setChild(p, 'step', r.step);
     setChild(p, 'alter', r.alter || null, 'octave');
-    setChild(p, 'octave', r.octave);
+    setChild(p, 'octave', r.octave + (staff >= 2 ? oct.l : oct.r));
   }
   // Angezeigte Vorzeichen stimmen nach dem Transponieren nicht mehr, die Notensatz-Bibliothek setzt sie neu
   for (const a of doc.querySelectorAll('note > accidental')) a.remove();

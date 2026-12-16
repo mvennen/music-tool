@@ -1,4 +1,4 @@
-// Lernmodus (wartet auf dich) und Spielmodus (läuft im Tempo weiter)
+// Lernmodus (wartet auf dich), Spielmodus (läuft im Tempo weiter) und Anhören (spielt das Lied vor, ohne Wertung)
 import { buildSteps, measureOf, songLength } from './song.js';
 
 export class Player extends EventTarget {
@@ -40,6 +40,7 @@ export class Player extends EventTarget {
   get expected() {
     if (this.mode === 'learn') return this.currentStep ? this.currentStep.notes : [];
     if (!this.song) return [];
+    if (this.mode === 'listen') return this.song.notes.filter(n => this.hands.includes(n.hand) && n.t <= this.pos && this.pos < n.t + Math.min(n.dur, 0.5));
     return this.song.notes.filter(n => this.hands.includes(n.hand) && !this.done.has(n) && n.t <= this.pos && this.pos < n.t + Math.min(n.dur, 0.5));
   }
 
@@ -65,12 +66,12 @@ export class Player extends EventTarget {
     const bpmM = this.song.beatsPerMeasure;
     let m = measureOf(this.song, this.pos);
     const atStart = this.pos - m * bpmM < 0.5;
-    if (atStart || this.mode === 'play') m = Math.max(0, m - 1);
+    if (atStart || this.mode !== 'learn') m = Math.max(0, m - 1);
     this.seek(m * bpmM);
   }
 
   noteOn(pitch) {
-    if (!this.song) return;
+    if (!this.song || this.mode === 'listen') return;
     if (this.mode === 'learn') {
       const step = this.currentStep;
       if (!step) return;
@@ -98,7 +99,7 @@ export class Player extends EventTarget {
   noteOff(pitch) { this.pressed.delete(pitch); }
 
   play() {
-    if (this.mode !== 'play' || !this.song || this.running) return;
+    if (this.mode === 'learn' || !this.song || this.running) return;
     this.running = true;
     let last = performance.now();
     const tick = now => {
@@ -108,9 +109,9 @@ export class Player extends EventTarget {
       const before = this.pos;
       this.pos += beats;
       for (const n of this.song.notes) {
-        if (this.hands.includes(n.hand) && n.t + 0.5 > before && n.t + 0.5 <= this.pos && !this.done.has(n)) this.stats.misses++;
+        if (this.mode === 'play' && this.hands.includes(n.hand) && n.t + 0.5 > before && n.t + 0.5 <= this.pos && !this.done.has(n)) this.stats.misses++;
       }
-      if (this.pos >= this.length) { this.pos = this.length; this.stop(); this.dispatchEvent(new Event('finished')); }
+      if (this.pos >= this.length) { this.pos = this.length; this.stop(); if (this.mode === 'play') this.dispatchEvent(new Event('finished')); }
       this.#emit();
       this._raf = requestAnimationFrame(tick);
     };
