@@ -9,36 +9,54 @@ export class Midi extends EventTarget {
     this.sysex = false;
     this.lowestKey = 36; // tiefste Taste des 61er-Keyboards ohne Oktavverschiebung (C2)
     this.pedalDown = false;
+    this.outId = null;
+    this.diag = []; // Protokoll der Port-Ereignisse, in der Konsole: __midi.diag
   }
 
   get supported() { return !!navigator.requestMIDIAccess; }
 
+  // Darf ohne Klick aufgerufen werden: Hat Chrome MIDI einmal erlaubt, verbindet es sofort.
   async connect() {
     if (!this.supported) throw new Error('Dieser Browser kann kein Web MIDI. Bitte Chrome verwenden.');
+    if (this.access) { this.#wire(); return; }
     try {
       this.access = await navigator.requestMIDIAccess({ sysex: true });
       this.sysex = true;
-    } catch {
+    } catch (e) {
+      this.log('SysEx abgelehnt', e.name);
       this.access = await navigator.requestMIDIAccess();
+      this.sysex = false;
     }
-    this.access.onstatechange = () => this.#wire();
+    this.access.onstatechange = e => this.#wire(e);
     this.#wire();
+  }
+
+  log(what, extra = '') {
+    this.diag.push(`${new Date().toISOString().slice(11, 23)} ${what} ${extra}`.trim());
+    if (this.diag.length > 300) this.diag.splice(0, this.diag.length - 300);
   }
 
   get ports() {
     if (!this.access) return [];
-    return [...this.access.inputs.values()].map(p => p.name);
+    return [...this.access.inputs.values()].filter(p => p.state === 'connected').map(p => p.name);
   }
 
-  #wire() {
+  // Ein- und Ausgänge verbinden. Wie im FM-1-Projekt (sl.js): nur angeschlossene Ports nehmen und das
+  // Keyboard nur neu einrichten, wenn der InControl-Ausgang wirklich gewechselt hat. macOS meldet bei
+  // jeder MIDI-Änderung im System ein statechange, und Chrome kann dabei neue Port-Objekte liefern.
+  #wire(e) {
+    if (e?.port) this.log('statechange', `${e.port.type} "${e.port.name}" ${e.port.state}/${e.port.connection}`);
     for (const input of this.access.inputs.values()) {
-      if (/din/i.test(input.name)) { input.onmidimessage = null; continue; }
-      input.onmidimessage = e => this.#onMessage(e.data, input.name);
+      input.onmidimessage = null;
+      if (input.state !== 'connected' || /din/i.test(input.name)) continue;
+      input.onmidimessage = ev => this.#onMessage(ev.data, input.name);
     }
-    this.inControl = [...this.access.outputs.values()].find(o => /incontrol/i.test(o.name)) || null;
-    this.setLightGuide(true);
-    this.setupScreens();
-    this.dispatchEvent(new CustomEvent('ports', { detail: this.ports }));
+    const out = [...this.access.outputs.values()].find(o => o.state === 'connected' && /incontrol/i.test(o.name)) || null;
+    const changed = (out?.id ?? null) !== this.outId;
+    if (changed) this.log('InControl-Ausgang', out ? `"${out.name}" (${out.id})` : 'weg');
+    this.inControl = out; this.outId = out?.id ?? null;
+    if (changed && out) { this.setLightGuide(true); this.setupScreens(); }
+    this.dispatchEvent(new CustomEvent('ports', { detail: { inputs: this.ports, sl: !!out, changed } }));
   }
 
   #onMessage(data, port) {
@@ -63,7 +81,7 @@ export class Midi extends EventTarget {
 
   #send(bytes) {
     if (!this.inControl) return;
-    try { this.inControl.send(bytes); } catch (e) { console.warn('MIDI senden fehlgeschlagen', e); }
+    try { this.inControl.send(bytes); } catch (e) { this.log('Sendefehler', e.message); console.warn('MIDI senden fehlgeschlagen', e); }
   }
 
   // Tasten-LEDs freischalten: ohne diesen Befehl ignoriert das Keyboard die LED-Noten

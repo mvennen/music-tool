@@ -111,18 +111,23 @@ $('file').onchange = async e => {
 };
 
 // ---------- MIDI ----------
-$('connect').onclick = async () => {
+async function connectMidi() {
   try {
     await midi.connect();
   } catch (err) {
     $('midiState').textContent = err.name === 'SecurityError' || err.name === 'NotAllowedError' ? 'MIDI nicht erlaubt' : err.message;
   }
-};
+}
+$('connect').onclick = connectMidi;
+window.__midi = midi; // Fehlersuche in der Konsole: __midi.diag
 midi.addEventListener('ports', e => {
-  const sl = e.detail.some(n => /mkiii|sl mk/i.test(n));
-  $('midiState').textContent = sl ? 'SL MkIII verbunden' : (e.detail.length ? 'Verbunden: ' + e.detail[0] : 'Kein Keyboard gefunden');
-  $('midiState').classList.toggle('ok', e.detail.length > 0);
-  litKeys.clear(); midi.clearKeyLeds(); update();
+  const { inputs, sl, changed } = e.detail;
+  const keys = inputs.length > 0;
+  $('midiState').textContent = sl ? 'SL MkIII verbunden' + (midi.sysex ? '' : ' (ohne SysEx: keine LEDs/Displays)')
+    : keys ? 'Verbunden: ' + inputs[0] + ' (ohne InControl)' : 'Kein Keyboard gefunden';
+  $('midiState').classList.toggle('ok', keys);
+  $('connect').hidden = sl;
+  if (changed) { litKeys.clear(); if (sl) midi.clearKeyLeds(); lastMeasure = -1; update(); }
 });
 midi.addEventListener('noteon', e => { view.pressed.add(e.detail.pitch); player.noteOn(e.detail.pitch); });
 midi.addEventListener('noteoff', e => { view.pressed.delete(e.detail.pitch); player.noteOff(e.detail.pitch); });
@@ -278,8 +283,11 @@ $('clearProgress').onclick = () => {
 $('settingsBtn').onclick = () => { $('clearProgress').textContent = 'Alle Erfolge löschen'; delete $('clearProgress').dataset.armed; $('settingsDlg').showModal(); };
 document.querySelectorAll('dialog [data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
 
-// Zuletzt geöffnetes Lied wieder laden
+// Automatisch verbinden wie im FM-1-Projekt: Chrome fragt einmal nach der Erlaubnis und merkt sie sich
 setView(cfg.view);
+connectMidi();
+
+// Zuletzt geöffnetes Lied wieder laden
 (async () => {
   const saved = cfg.lastSong && library.get(cfg.lastSong);
   try {
