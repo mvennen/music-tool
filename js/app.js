@@ -1,5 +1,5 @@
 import { Midi, COLORS, LEVELS, ledColor, PAD_LED, PADS_UP_LED, PADS_DOWN_LED } from './midi.js';
-import { settings, progress, library, accuracy, songPrefs } from './storage.js';
+import { settings, progress, library, accuracy, songPrefs, bookShelf } from './storage.js';
 import { measureOf, songLength } from './song.js';
 import { Player } from './player.js';
 import { RollView } from './view.js';
@@ -302,6 +302,12 @@ midi.addEventListener('button', e => {
   }
   else if (cc === 112) player.back();   // Zurück: ein Takt zurück
   else if (cc === 113) player.forward(); // Vor: ein Takt vor
+  else if (cc === 102 || cc === 103) {  // Track ◀/▶: Melodie → Beide → Bass
+    const order = ['R', 'RL', 'L'];
+    const i = Math.max(0, Math.min(2, order.indexOf(player.hands.join('')) + (cc === 103 ? 1 : -1)));
+    document.querySelector(`[data-hands="${order[i]}"]`).click();
+    midi.notify(['Melodie (rechts)', 'Beide Haende', 'Bass (links)'][i], i === 1 ? '' : 'Rest: Spieler');
+  }
   else if (cc === 85) padBankStep(-1); // Pads hoch: Bank davor
   else if (cc === 86) padBankStep(1);  // Pads runter: nächste Bank
   else if (cc === 116) {                // Loop: Modus wechseln (Lernen → Spielen → Anhören)
@@ -500,7 +506,7 @@ function saveProgress() {
 }
 
 const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const HANDS = { R: 'rechts', L: 'links', RL: 'beide' };
+const HANDS = { R: 'Melodie', L: 'Bass', RL: 'beide Hände' };
 async function renderProgress() {
   const all = progress.all();
   const lib = Object.fromEntries((await library.all()).map(e => [e.title, true]));
@@ -552,14 +558,20 @@ function songStats(p) {
 const fmtMin = m => { const s = Math.round(m * 60); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} min`; };
 
 // Meine Lieder, nach Büchern gruppiert, mit Details
+let shelf = [];
+const bookOptions = cur => `<option value="">Kein Buch</option>` + shelf.map(b => `<option value="${esc(b.name)}"${b.name === cur ? ' selected' : ''}>${esc(b.name)}</option>`).join('') + `<option value="__new__">+ Neues Buch …</option>`;
 async function renderSongs() {
   const list = await library.all();
+  shelf = await bookShelf.all();
   const runsAll = progress.all();
-  const books = [...new Set(list.map(e => e.book).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de'));
-  $('bookList').innerHTML = books.map(b => `<option value="${esc(b)}">`).join('');
-  if (!list.length) { $('songList').innerHTML = '<li class="mute">Noch keine Lieder gespeichert. Lade eins mit „Lied öffnen“, dann steht es hier.</li>'; return; }
-  const groups = [...books, ''].map(b => [b, list.filter(e => (e.book || '') === b)]).filter(([, l]) => l.length);
-  $('songList').innerHTML = groups.map(([book, items]) => `<li class="book"><b>${book ? '📖 ' + esc(book) : 'Ohne Buch'}</b><span class="mute">${items.length} ${items.length === 1 ? 'Lied' : 'Lieder'}</span></li>` + items.map(e => {
+  if (!list.length && !shelf.length) { $('songList').innerHTML = '<li class="mute">Noch keine Lieder gespeichert. Lade eins mit „Lied öffnen“, dann steht es hier.</li>'; return; }
+  const groups = [...shelf.map(b => [b, list.filter(e => e.book === b.name)]), [null, list.filter(e => !e.book || !shelf.some(b => b.name === e.book))]]
+    .filter(([b, l]) => b || l.length);
+  $('songList').innerHTML = groups.map(([book, items]) => (book
+    ? `<li class="book">${book.cover ? `<img class="cover" src="${book.cover}" alt="">` : '<span class="cover none">📖</span>'}<div><b>${esc(book.name)}</b><span class="mute">${items.length} ${items.length === 1 ? 'Lied' : 'Lieder'}${book.info ? ' · ' + esc(book.info.split('\n')[0]) : ''}</span></div><button data-editbook="${esc(book.name)}">Buch bearbeiten</button></li>`
+    : `<li class="book"><span class="cover none"></span><div><b>Ohne Buch</b><span class="mute">${items.length} ${items.length === 1 ? 'Lied' : 'Lieder'}</span></div></li>`)
+    + (items.length ? '' : '<li class="mute">Noch keine Lieder in diesem Buch. Wähle bei einem Lied unten dieses Buch aus.</li>')
+    + items.map(e => {
     const p = e.pkg;
     const sub = [p.titleOriginal, p.composer].filter(Boolean).join(' · ');
     const st = songStats(p);
@@ -577,18 +589,20 @@ async function renderSongs() {
       p.source ? `Quelle: ${p.source}` : null,
     ].filter(Boolean).map(esc).join('<br>');
     return `<li><div><b>${esc(e.title)}</b><span class="mute">${sub ? esc(sub) + '<br>' : ''}${runs.length}× gespielt${cur}</span>`
-      + `<details><summary>Details</summary><span class="mute">${details}</span>`
-      + `<label class="bookset">Buch <input list="bookList" data-book="${esc(e.title)}" value="${esc(e.book || '')}" placeholder="z. B. Ghibli"></label></details></div>`
-      + `<div class="row"><button data-open="${esc(e.title)}" class="pri">Öffnen</button><button data-del="${esc(e.title)}">Löschen</button></div></li>`;
+      + `<details><summary>Details</summary><span class="mute">${details}</span></details></div>`
+      + `<div class="row"><select data-book="${esc(e.title)}" title="Buch">${bookOptions(e.book || '')}</select><button data-open="${esc(e.title)}" class="pri">Öffnen</button><button data-del="${esc(e.title)}">Löschen</button></div></li>`;
   }).join('')).join('');
 }
 $('songList').onchange = async e => {
   const t = e.target.dataset.book;
   if (t === undefined) return;
-  await library.setMeta(t, { book: e.target.value.trim() || null });
+  if (e.target.value === '__new__') { openBookDlg(null, t); return; }
+  await library.setMeta(t, { book: e.target.value || null });
   renderSongs();
 };
 $('songList').onclick = async e => {
+  const edit = e.target.closest('[data-editbook]')?.dataset.editbook;
+  if (edit !== undefined) { openBookDlg(edit); return; }
   const open = e.target.closest('[data-open]')?.dataset.open;
   if (open && await openSaved(open)) { $('songsDlg').close(); return; }
   const del = e.target.closest('[data-del]');
@@ -597,6 +611,64 @@ $('songList').onclick = async e => {
   await library.remove(del.dataset.del);
   renderSongs();
 };
+
+// ---------- Buch anlegen und bearbeiten ----------
+let bookEdit = { name: null, song: null, cover: null };
+async function openBookDlg(name, song = null) {
+  const b = name ? (await bookShelf.get(name)) || { name } : { name: '' };
+  bookEdit = { name, song, cover: b.cover || null };
+  $('bookDlgTitle').textContent = name ? 'Buch bearbeiten' : 'Neues Buch';
+  $('bookName').value = b.name || '';
+  $('bookInfo').value = b.info || '';
+  $('bookDel').hidden = !name; delete $('bookDel').dataset.armed; $('bookDel').textContent = 'Buch löschen';
+  $('bookMsg').textContent = song ? `„${song}“ kommt in dieses Buch.` : '';
+  showCover();
+  $('bookDlg').showModal();
+  $('bookName').focus();
+}
+function showCover() {
+  $('coverPrev').innerHTML = bookEdit.cover ? `<img src="${bookEdit.cover}" alt="Cover">` : '<span class="mute">Kein Cover</span>';
+  $('coverDel').hidden = !bookEdit.cover;
+}
+// Cover verkleinern (höchstens 600 px), damit es klein bleibt
+function shrinkImage(file, max = 600) {
+  return new Promise((resolve, reject) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL('image/jpeg', 0.85));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Bild konnte nicht gelesen werden')); };
+    img.src = url;
+  });
+}
+$('coverFile').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try { bookEdit.cover = await shrinkImage(f); showCover(); } catch (err) { $('bookMsg').textContent = err.message; }
+};
+$('coverDel').onclick = () => { bookEdit.cover = null; showCover(); };
+$('bookSave').onclick = async () => {
+  const name = $('bookName').value.trim();
+  if (!name) { $('bookMsg').textContent = 'Bitte gib dem Buch einen Namen.'; return; }
+  if (name !== bookEdit.name && shelf.some(b => b.name === name)) { $('bookMsg').textContent = 'Ein Buch mit diesem Namen gibt es schon.'; return; }
+  await bookShelf.save({ name, info: $('bookInfo').value.trim(), cover: bookEdit.cover }, bookEdit.name);
+  if (bookEdit.song) await library.setMeta(bookEdit.song, { book: name });
+  $('bookDlg').close();
+  renderSongs();
+};
+$('bookDel').onclick = async () => {
+  if (!$('bookDel').dataset.armed) { $('bookDel').dataset.armed = '1'; $('bookDel').textContent = 'Wirklich löschen? (Lieder bleiben)'; return; }
+  await bookShelf.remove(bookEdit.name);
+  $('bookDlg').close();
+  renderSongs();
+};
+$('bookDlg').addEventListener('close', () => { if (bookEdit.song) renderSongs(); });
+$('newBook').onclick = () => openBookDlg(null);
 $('songsBtn').onclick = async () => { await renderSongs(); $('songsDlg').showModal(); };
 
 // ---------- Einstellungen ----------
