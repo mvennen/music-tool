@@ -235,31 +235,13 @@ addEventListener('keydown', e => {
 // ---------- Anzeige, LEDs, Display ----------
 const litKeys = new Map();
 let lastMeasure = -1;
-// Tasten-LEDs: hell zum Anschlagen, gedimmt solange die Note laut Notenwert weiterklingt.
-// Kommt dieselbe Taste gleich noch einmal dran, geht die LED kurz aus und dann wieder hell an,
-// damit man den neuen Anschlag sieht.
-const litNote = new Map(), gapUntil = new Map();
-const RETRIGGER_MS = 120;
 function syncLeds() {
   const kind = n => (n.hand === 'R' ? 'right' : 'left');
-  const now = performance.now();
   const want = new Map(player.held.map(n => [n.pitch, ledColor(kind(n), cfg.ledHold)]));
-  for (const n of player.expected) {
-    want.set(n.pitch, ledColor(kind(n), cfg.ledStrike));
-    const before = litNote.get(n.pitch);
-    if (before !== n && litKeys.has(n.pitch) && before) {
-      gapUntil.set(n.pitch, now + RETRIGGER_MS);
-      setTimeout(update, RETRIGGER_MS + 10);
-    }
-    litNote.set(n.pitch, n);
-  }
-  for (const [p, until] of gapUntil) if (until > now) want.delete(p); else gapUntil.delete(p);
+  for (const n of player.expected) want.set(n.pitch, ledColor(kind(n), cfg.ledStrike));
   for (const [p, c] of want) if (!c) want.delete(p);
-  for (const [p] of litKeys) if (!want.has(p)) { midi.keyLed(p, 0); litKeys.delete(p); if (!gapUntil.has(p)) litNote.delete(p); }
-  for (const [p, c] of want) {
-    if (litKeys.get(p) === c) continue;
-    midi.keyLed(p, c); litKeys.set(p, c);
-  }
+  for (const [p] of litKeys) if (!want.has(p)) { midi.keyLed(p, 0); litKeys.delete(p); }
+  for (const [p, c] of want) if (litKeys.get(p) !== c) { midi.keyLed(p, c); litKeys.set(p, c); }
 }
 const statsText = () => player.mode === 'listen' ? 'Vorspielen' : `${player.stats.hits} richtig, ${player.stats.wrong} daneben` + (player.mode === 'play' ? `, ${player.stats.misses} verpasst` : '');
 
@@ -385,6 +367,20 @@ function previewLeds() {
 $('ledStrike').onchange = e => { cfg = settings.set({ ledStrike: +e.target.value }); litKeys.clear(); previewLeds(); };
 $('ledHold').onchange = e => { cfg = settings.set({ ledHold: +e.target.value }); litKeys.clear(); previewLeds(); };
 $('ledTest').onclick = previewLeds;
+// Fehlersuche: Einstellungen, Ports und die letzten Nachrichten ans Keyboard in die Zwischenablage
+$('diagCopy').onclick = async () => {
+  const outs = midi.access ? [...midi.access.outputs.values()].map(o => `${o.name} (${o.state})`) : [];
+  const text = [
+    'Musik Tool Diagnose ' + new Date().toISOString(),
+    'Einstellungen: ' + JSON.stringify(cfg),
+    'Modus: ' + player.mode + ', Hände: ' + player.hands.join('') + ', Lied: ' + (player.song?.title || '-'),
+    'Ausgänge: ' + outs.join(', '),
+    '--- Ereignisse ---', ...midi.diag,
+    '--- an das Keyboard (Zeit, Bytes hex) ---', ...(midi.sent || []),
+  ].join('\n');
+  try { await navigator.clipboard.writeText(text); $('diagInfo').textContent = 'kopiert, bitte im Chat einfügen'; }
+  catch { $('diagInfo').textContent = 'Kopieren ging nicht'; console.log(text); }
+};
 const PEDAL_LABELS = [['back', 'Takt zurück'], ['start', 'Zum Anfang'], ['play', 'Start/Stopp'], ['sustain', 'Haltepedal (Sustain)'], ['off', 'Nichts']];
 for (const id of ['pedalSustain', 'pedalFoot']) {
   $(id).innerHTML = PEDAL_LABELS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');

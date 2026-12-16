@@ -93,6 +93,10 @@ export class Midi extends EventTarget {
 
   #send(bytes) {
     if (!this.inControl) return;
+    // Für die Fehlersuche: was an das Keyboard geht (SysEx gekürzt)
+    this.sent ??= [];
+    this.sent.push(`${(performance.now() / 1000).toFixed(2)} ${bytes.length > 8 ? bytes.slice(0, 8).map(b => b.toString(16)).join(' ') + ' …' : bytes.map(b => b.toString(16)).join(' ')}`);
+    if (this.sent.length > 400) this.sent.splice(0, this.sent.length - 400);
     try { this.inControl.send(bytes); } catch (e) { this.log('Sendefehler', e.message); console.warn('MIDI senden fehlgeschlagen', e); }
   }
 
