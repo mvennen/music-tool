@@ -14,7 +14,7 @@
 - **Sprungmarken:** Knopf „Marke“ oder Taste M setzt bzw. entfernt eine Marke am aktuellen Takt. Über die Auswahl daneben springst du hin, ein Pedal kann „Zur Marke davor“: einmal treten = zurück zur letzten Marke, zweimal schnell = zur Marke davor. Marken werden mit dem Lied in „Meine Lieder“ gespeichert.
 - **Pads am SL:** Die 16 Pads sind Speicherplätze für Sprungmarken (keine Töne). Länger als 3 Sekunden halten speichert den aktuellen Takt auf dem Pad, kurz drücken springt hin. Belegte Pads leuchten, das Pad des aktuellen Abschnitts hell. Mit den Pfeiltasten links neben den Pads wechselst du zwischen 8 Bänken (128 Plätze). Die Pads werden mit dem Lied gespeichert.
 - **Versionen:** Lädst du ein Lied mit gleichem Titel, aber anderem Inhalt, wird es eine neue Version. Unter „Details und Versionen“ wählst du die aktive oder löschst alte. Marken, Buch und Erfolge gehören zum Lied und bleiben.
-- **Liederbuch sichern:** „Liederbuch herunterladen“ speichert alle Lieder mit Versionen, Marken, Bücher mit Covern und Erfolge in einer Datei (`liederbuch-Datum.json.gz`). „Liederbuch einlesen“ führt so eine Datei mit dem Vorhandenen zusammen, z. B. auf einem anderen Rechner.
+- **Liederbuch sichern:** „Liederbuch herunterladen“ speichert alle Lieder mit Versionen, Marken, Bücher mit Covern und Erfolge in einer ZIP-Datei (`liederbuch-Datum.zip`: `liederbuch.json` mit Büchern, Marken, Erfolgen und je Liedversion ein Liedpaket `.mxl`). Ältere `.json.gz`-Dateien lassen sich weiter einlesen. „Liederbuch einlesen“ führt so eine Datei mit dem Vorhandenen zusammen, z. B. auf einem anderen Rechner.
 - **Bücher:** In „Meine Lieder“ wählst du neben jedem Lied ein Buch aus oder legst dort gleich ein neues an. Jedes Buch hat Name, Infos (z. B. Autor, Verlag, Notizen) und optional ein Cover-Bild. Die Liste ist nach Büchern gruppiert, „Details“ zeigt pro Lied Takte, Länge, Noten, Stufen, wie oft gespielt, beste Trefferquote, Übungszeit und Marken.
 - **iPad/iPhone:** „iPad koppeln“ zeigt einen QR-Code. Mit der Kamera scannen, dann erscheint dasselbe Notenblatt auf dem iPad oder iPhone und läuft live mit (Stufe, Tonart, Position). Tippen auf eine Note dort springt am Laptop hin. Die Verbindung vermittelt der kostenlose PeerJS-Dienst, die Noten laufen direkt zwischen den Geräten (WebRTC).
 - **Fingersätze:** werden für das ganze Lied optimiert (Daumen-Untersatz, Übersetzen, Spreizungen, schwarze Tasten). Fingersätze aus der Lied-Datei haben Vorrang.
@@ -28,9 +28,25 @@
 - **Ton:** im Browser oder als MIDI an einen anderen Ausgang. Am Mac geht das über den IAC-Treiber: Audio-MIDI-Setup öffnen, Fenster › MIDI-Studio einblenden, IAC-Treiber doppelklicken, „Gerät ist online“ ankreuzen. GarageBand empfängt den IAC-Bus dann automatisch und spielt die Noten mit dem gewählten Instrument.
 - **Klick auf eine Note** im Notenblatt: ab dort geht es weiter.
 - **Meine Lieder:** Jedes geöffnete Lied bleibt im Browser gespeichert (IndexedDB) und lässt sich dort wieder öffnen oder löschen. Ein Lied mit gleichem Titel wird eine neue Version (siehe Versionen).
-- Lieder als `.json` (eigenes Format, siehe unten und `songs/`) oder unkomprimiertes MusicXML (`.musicxml`/`.xml`).
+- Lieder als Liedpaket `.mxl` (siehe unten), als älteres `.json` (siehe `songs/`) oder als MusicXML (`.musicxml`/`.xml`, auch fremde `.mxl`). In „Meine Lieder“ lädt „Herunterladen“ ein Lied als `.mxl`.
 
-## Liedformat (Version 2)
+## Liedpaket (.mxl, Version 3)
+
+Ein Liedpaket ist ein MusicXML-Container (ZIP, wie `.mxl`), den auch MuseScore & Co. öffnen: sie zeigen die Originalstufe.
+
+```
+mimetype                       application/vnd.recordare.musicxml (unkomprimiert, zuerst)
+META-INF/container.xml         rootfiles: Original zuerst, dann Stufen 1–4
+stufen/stufe-5-original.musicxml
+stufen/stufe-1-melodie.musicxml …
+musiktool.json                 Titel, Übersetzung, Tempo, Marken, Stufen-Namen und -Dateien
+Thumbnails/thumbnail.png       Vorschau der ersten Seite
+cover.jpg, bilder/…            optional: Cover, Fotos der Vorlage
+```
+
+`python3 tools/liedpaket.py --mxl lied.json lied.mxl [vorschau.png] [bilder…]` wandelt ein JSON-Lied in ein Paket.
+
+## Liedformat (JSON, Version 2)
 
 ```json
 {

@@ -201,9 +201,11 @@ export async function importAll(data) {
     if (!here) { await tx(d, 'readwrite', st => st.put(inc)); songsNew++; versionsNew += inc.versions.length; continue; }
     const versions = [...here.versions];
     let next = versions.reduce((m, x) => Math.max(m, x.id), 0) + 1;
+    // gleicher Inhalt = gleiche Stufen (Noten), egal ob aus JSON oder Liedpaket gelesen
+    const same = p => (p?.levels?.length ? p.levels.map(l => l.level + ':' + l.musicxml).join('\u0000') : JSON.stringify(p));
     for (const v of inc.versions) {
-      const json = JSON.stringify(v.pkg);
-      if (versions.some(x => JSON.stringify(x.pkg) === json)) continue;
+      const json = same(v.pkg);
+      if (versions.some(x => same(x.pkg) === json)) continue;
       versions.push({ ...v, id: next++ }); versionsNew++;
     }
     await tx(d, 'readwrite', st => st.put({

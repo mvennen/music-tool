@@ -8,6 +8,12 @@ Schreibweise je Takt und Hand, durch Leerzeichen getrennt:
   C3+E3+G3/8  Akkord
   r/4       Pause
 Aufruf: python3 tools/liedpaket.py songs/ode-an-die-freude.json   (baut das Beispiellied)
+        python3 tools/liedpaket.py --mxl lied.json lied.mxl [vorschau.png] [bild.jpg …]   (Liedpaket als .mxl)
+
+Liedpaket (.mxl): ZIP wie komprimiertes MusicXML (mimetype + META-INF/container.xml), damit Notenprogramme
+wie MuseScore die Originalstufe (erste rootfile) öffnen. Dazu stufen/stufe-N-….musicxml je Stufe,
+musiktool.json (Titel, Übersetzung, Tempo, Quelle, Stufen, Bilder, Cover), Thumbnails/thumbnail.png (erste Seite)
+und bilder/… (Fotos oder Scans der Vorlage).
 """
 import json, sys
 from xml.sax.saxutils import escape
@@ -186,6 +192,51 @@ def package(meta, order, chords, levels, **opts):
     return res
 
 
+MXL_MIME = 'application/vnd.recordare.musicxml'
+
+
+def _slug(s):
+    import re, unicodedata
+    s = unicodedata.normalize('NFKD', s or 'lied').encode('ascii', 'ignore').decode()
+    return re.sub(r'[^\w.-]+', '-', s).strip('-')[:60] or 'lied'
+
+
+def write_container(pkg, path, preview=None, images=(), cover=None):
+    """pkg: Paket (version 2, levels[].musicxml); preview/cover: PNG-/JPG-Bytes; images: [(Dateiname, Bytes)]"""
+    import zipfile, os
+    levels = sorted(pkg['levels'], key=lambda l: -l['level'])
+    files = [(f"stufen/stufe-{l['level']}-{_slug(l['name']).lower()}.musicxml", l) for l in levels]
+    meta = {k: v for k, v in pkg.items() if k not in ('levels', 'format', 'version', 'legacy', 'images', 'cover')}
+    meta = dict(format='musiktool-lied', version=3, **meta,
+                levels=[dict(level=l['level'], name=l['name'], description=l.get('description', ''), file=f) for f, l in files],
+                images=[])
+    imgs = []
+    for i, (name, data) in enumerate(images):
+        ext = os.path.splitext(name)[1].lower() or '.bin'
+        f = f'bilder/{i + 1:02d}-{_slug(os.path.splitext(name)[0])}{ext}'
+        meta['images'].append(dict(file=f, name=name, caption=''))
+        imgs.append((f, data))
+    if cover:
+        meta['cover'] = 'cover.jpg' if cover[:2] == b'\xff\xd8' else 'cover.png'
+    if preview:
+        meta['preview'] = 'Thumbnails/thumbnail.png'
+    container = ('<?xml version="1.0" encoding="UTF-8"?>\n<container><rootfiles>\n'
+                 + '\n'.join(f'<rootfile full-path="{f}" media-type="application/vnd.recordare.musicxml+xml"/>' for f, _ in files)
+                 + '\n</rootfiles></container>\n')
+    with zipfile.ZipFile(path, 'w') as z:
+        z.writestr(zipfile.ZipInfo('mimetype'), MXL_MIME, compress_type=zipfile.ZIP_STORED)
+        z.writestr('META-INF/container.xml', container, compress_type=zipfile.ZIP_DEFLATED)
+        for f, l in files:
+            z.writestr(f, l['musicxml'], compress_type=zipfile.ZIP_DEFLATED)
+        z.writestr('musiktool.json', json.dumps(meta, ensure_ascii=False, indent=1), compress_type=zipfile.ZIP_DEFLATED)
+        if preview:
+            z.writestr('Thumbnails/thumbnail.png', preview, compress_type=zipfile.ZIP_STORED)
+        if cover:
+            z.writestr(meta['cover'], cover, compress_type=zipfile.ZIP_STORED)
+        for f, data in imgs:
+            z.writestr(f, data, compress_type=zipfile.ZIP_STORED)
+
+
 def ode():
     C, G = [(0, 'C')], [(0, 'G')]
     CG = [(0, 'C'), (8, 'G')]
@@ -213,4 +264,11 @@ def ode():
 
 
 if __name__ == '__main__':
-    json.dump(ode(), open(sys.argv[1], 'w'), ensure_ascii=False, indent=1)
+    if sys.argv[1] == '--mxl':
+        src, dst, *extra = sys.argv[2:]
+        pkg = json.load(open(src))
+        preview = open(extra[0], 'rb').read() if extra and extra[0].endswith('.png') else None
+        imgs = [(p.split('/')[-1], open(p, 'rb').read()) for p in extra[1 if preview else 0:]]
+        write_container(pkg, dst, preview=preview, images=imgs)
+    else:
+        json.dump(ode(), open(sys.argv[1], 'w'), ensure_ascii=False, indent=1)
