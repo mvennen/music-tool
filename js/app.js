@@ -9,12 +9,15 @@ import { noteName } from './song.js';
 import { toPackage, levelSong, checkPackage, KEY_RANGE } from './songfile.js';
 import { keyOptions, registerOptions } from './transpose.js';
 import { Sound } from './sound.js';
+import { Link } from './link.js';
 
 const $ = id => document.getElementById(id);
 const midi = new Midi();
 const player = new Player();
 const view = new RollView($('roll'));
 const sheet = new SheetView($('sheet'));
+const link = new Link(); // Anzeige auf iPad/iPhone
+let lastPosSig = null, lastPosAt = 0;
 let cfg = settings.get();
 player.tempo = cfg.tempo; $('tempo').value = cfg.tempo;
 player.mode = cfg.mode; player.hands = cfg.hands.split('');
@@ -132,6 +135,7 @@ function showLevel(keepPlace) {
   $('sheetMsg').textContent = song.xml ? '' : 'Für dieses Lied gibt es kein Notenblatt. Lieder mit Stufen oder MusicXML-Dateien haben eins.';
   sheet.load(song.xml).catch(err => { $('sheetMsg').textContent = 'Notenblatt konnte nicht angezeigt werden: ' + err.message; });
   midi.notify(song.title, lv ? `Stufe ${lv.level} ${lv.name}` : 'Bereit');
+  sendSong();
   lastMeasure = -1;
   update();
 }
@@ -345,7 +349,9 @@ function update() {
   // Mitteldisplay: Lied, Takt und Stufe bleiben stehen (die kurze Einblendung von notify verschwand nach der ersten Note)
   const total = player.song.measures || measureOf(player.song, player.length - 1e-6) + 1;
   const [t1, t2] = wrap9(player.song.title || '');
-  midi.centerScreen([t1, t2, `Takt ${m}/${total}`, player.song.level ? `Stufe ${player.song.level}` : ''], [24, 96, 99]);
+  // Eine Zeile hat nur 9 Zeichen: „Takt 19/92“ wäre zu lang, dann ohne „Takt“
+  const bar = `Takt ${m}/${total}`.length <= 9 ? `Takt ${m}/${total}` : `${m}/${total}`;
+  midi.centerScreen([t1, t2, bar, player.song.level ? `Stufe ${player.song.level}` : ''], [24, 96, 99]);
 }
 player.addEventListener('change', update);
 
@@ -374,8 +380,45 @@ addEventListener('pagehide', () => { midi.clearKeyLeds(); midi.setLightGuide(fal
 (function loop() {
   view.draw(player);
   if (player.song) sheet.update(player.pos, player.expected, player.held);
+  sendPos();
   requestAnimationFrame(loop);
 })();
+
+// ---------- Anzeige auf iPad/iPhone ----------
+function songMsg() {
+  const song = player.song;
+  if (!song) return null;
+  return { t: 'song', xml: song.xml || null, title: song.title, sub: [$('levelName').textContent && `Stufe ${$('levelName').textContent}`, $('keySel').selectedOptions[0]?.textContent.split(' (')[0]].filter(Boolean).join(' · ') };
+}
+function sendSong(only) { if (link.count) { const m = songMsg(); if (m) link.send(m, only); lastPosSig = null; } }
+function sendPos() {
+  if (!link.count || !player.song) return;
+  const slim = ns => ns.map(n => ({ t: n.t, pitch: n.pitch, hand: n.hand }));
+  const sig = player.pos.toFixed(2) + '|' + player.expected.map(n => n.t + ':' + n.pitch).join(',') + '|' + player.held.map(n => n.t + ':' + n.pitch).join(',');
+  const now = performance.now();
+  if (sig === lastPosSig || now - lastPosAt < 60) return;
+  lastPosSig = sig; lastPosAt = now;
+  link.send({ t: 'pos', pos: player.pos, expected: slim(player.expected), held: slim(player.held), info: $('pos').textContent });
+}
+link.addEventListener('join', e => { sendSong(e.detail); });
+link.addEventListener('msg', e => { const d = e.detail; if (d?.t === 'seek' && player.song && typeof d.pos === 'number') player.seek(d.pos); });
+link.addEventListener('state', () => {
+  const n = link.count;
+  $('linkState').textContent = link.state === 'bereit' ? (n ? `${n} Gerät${n > 1 ? 'e' : ''} verbunden` : 'Warte auf iPad oder iPhone …') : link.state;
+  $('linkBtn').textContent = n ? `iPad verbunden (${n})` : 'iPad koppeln';
+  $('linkBtn').classList.toggle('on', n > 0);
+});
+function drawQr() {
+  $('linkUrl').textContent = link.url;
+  if (!window.qrcode) { $('qr').textContent = 'QR-Bibliothek fehlt'; return; }
+  const q = window.qrcode(0, 'M'); q.addData(link.url); q.make();
+  $('qr').innerHTML = q.createSvgTag({ cellSize: 6, margin: 2, scalable: true });
+}
+$('linkBtn').onclick = () => { link.start(); settings.set({ remote: true }); drawQr(); $('linkDlg').showModal(); };
+$('linkStop').onclick = () => { link.stop(); settings.set({ remote: false }); };
+$('linkRenew').onclick = () => { link.renew(); drawQr(); };
+// War die Kopplung an, nach dem Neuladen wieder einschalten (das iPad verbindet sich dann von selbst neu)
+if (settings.get().remote) addEventListener('load', () => link.start());
 
 // ---------- Erfolge ----------
 let runStart = Date.now();

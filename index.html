@@ -12,6 +12,8 @@
 <!-- version:end -->
 <link rel="stylesheet" href="css/app.css?v=897dda6">
 <script src="vendor/osmd/opensheetmusicdisplay.min.js?v=897dda6" defer></script>
+<script src="vendor/peerjs/peerjs.min.js" defer></script>
+<script src="vendor/qrcode/qrcode.js" defer></script>
 </head>
 <body>
 <header>
@@ -27,6 +29,7 @@
     <button id="demo">Beispiel</button>
     <button id="progressBtn">Erfolge</button>
     <button id="settingsBtn">Einstellungen</button>
+    <button id="linkBtn" title="Noten parallel auf iPad oder iPhone anzeigen">iPad koppeln</button>
     <span id="midiState" class="pill">Kein Keyboard</span>
   </div>
 </header>
@@ -86,6 +89,14 @@
   <ul id="songList" class="list"></ul>
   <datalist id="bookList"></datalist>
   <div class="row"><label class="btn">Lied öffnen<input id="file2" type="file" accept=".json,.musicxml,.xml" hidden></label><button data-close class="pri">Schließen</button></div>
+</dialog>
+<dialog id="linkDlg">
+  <h2>Noten auf iPad oder iPhone</h2>
+  <p class="mute">Scanne den Code mit der Kamera des iPads oder iPhones. Dort erscheint dasselbe Notenblatt und läuft live mit. Tippst du dort auf eine Note, springt der Laptop hin. Beide Geräte sollten im selben WLAN sein.</p>
+  <div id="qr"></div>
+  <p id="linkUrl" class="mute"></p>
+  <p>Status: <b id="linkState">aus</b></p>
+  <div class="row"><button id="linkStop">Kopplung beenden</button><button id="linkRenew" title="Alte QR-Codes gelten danach nicht mehr">Neuer Code</button><button data-close class="pri">Fertig</button></div>
 </dialog>
 <dialog id="progressDlg">
   <h2>Erfolge</h2>
