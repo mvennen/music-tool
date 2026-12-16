@@ -185,6 +185,7 @@ function showLevel(keepPlace) {
   const measure = keepPlace && player.song ? measureOf(player.song, player.pos) : 0;
   const song = levelSong(pkg, lv?.level, tr);
   addFingering(song);
+  player.target = (songPrefs.get(pkg.title) || {}).target || null;
   player.load(song);
   if (measure) player.seek(measure * song.beatsPerMeasure);
   runStart = Date.now();
@@ -340,8 +341,29 @@ document.querySelectorAll('[data-hands]').forEach(b => b.onclick = () => {
   player.setHands(b.dataset.hands.split(''));
   cfg = settings.set({ hands: b.dataset.hands });
 });
-$('tempo').oninput = e => { player.tempo = +e.target.value; cfg = settings.set({ tempo: player.tempo }); $('tempoVal').textContent = Math.round(player.tempo * 100) + ' %'; };
-$('tempoVal').textContent = Math.round(player.tempo * 100) + ' %';
+// Übungstempo in Prozent vom Zieltempo; das Zieltempo gilt je Lied (Vorgabe: Tempo aus dem Lied)
+function showTempo() {
+  const pct = Math.round(player.tempo * 100);
+  const now = player.song ? Math.round(player.bpmAt(player.pos)) : null;
+  $('tempoVal').textContent = now ? `${pct} % = ${now} BPM` : `${pct} %`;
+  if (player.song) {
+    $('targetBpm').placeholder = player.song.bpm;
+    if (document.activeElement !== $('targetBpm')) $('targetBpm').value = player.target || player.song.bpm;
+    $('targetReset').hidden = !player.target;
+    const ch = (player.song.tempos || []).length > 1 ? ` Das Lied hat ${player.song.tempos.length - 1} Tempowechsel (${player.song.tempos.map(x => x.bpm).join(' → ')} BPM bei Vorgabe).` : '';
+    $('targetBox').title = `Zieltempo dieses Lieds in BPM. Vorgabe aus dem Lied: ${player.song.bpm}.${ch}`;
+  }
+}
+$('tempo').oninput = e => { player.tempo = +e.target.value; cfg = settings.set({ tempo: player.tempo }); showTempo(); };
+$('targetBpm').onchange = e => {
+  if (!pkg || !player.song) return;
+  const v = Math.round(+e.target.value);
+  player.target = v >= 20 && v <= 300 && v !== player.song.bpm ? v : null;
+  songPrefs.set(pkg.title, { target: player.target });
+  e.target.blur(); showTempo();
+};
+$('targetReset').onclick = () => { if (!pkg) return; player.target = null; songPrefs.set(pkg.title, { target: null }); showTempo(); };
+showTempo();
 const togglePlay = () => player.toggle();
 $('play').onclick = togglePlay;
 $('back').onclick = () => player.back();
@@ -410,6 +432,7 @@ function wrap9(t) {
 
 function update() {
   if (!player.song) return;
+  showTempo();
   syncMarkBtn();
   syncPads();
   syncLeds();
@@ -774,7 +797,7 @@ function clearAccomp() { accompTimers.forEach(x => clearTimeout(x.id)); accompTi
 function flushAccomp() { const rest = accompTimers; accompTimers = []; for (const x of rest) { clearTimeout(x.id); x.play(); } }
 // Töne der anderen Hand von from bis vor to, im Rhythmus ab jetzt
 function scheduleAccomp(from, to) {
-  const msPerBeat = 60000 / (player.song.bpm * player.tempo);
+  const msPerBeat = player.msPerBeat(from);
   const notes = player.song.notes.filter(n => !player.hands.includes(n.hand) && n.t >= from - 1e-6 && n.t < to - 1e-6).sort((a, b) => a.t - b.t);
   for (const n of notes) {
     const delay = (n.t - from) * msPerBeat + (n.t > from ? (Math.random() - 0.5) * 16 : 0);
@@ -806,7 +829,7 @@ player.addEventListener('change', () => {
   clearAccomp();
   const pos = player.pos;
   if (soundPos === null || pos < soundPos - 1e-6 || pos - soundPos > 2) { sound.allOff(); soundPos = pos - 1e-6; }
-  const msPerBeat = 60000 / (player.song.bpm * player.tempo);
+  const msPerBeat = player.msPerBeat(pos);
   for (const n of player.song.notes) {
     if (n.t <= soundPos || n.t > pos) continue;
     const mine = player.hands.includes(n.hand);

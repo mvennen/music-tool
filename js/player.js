@@ -1,5 +1,5 @@
 // Lernmodus (wartet auf dich), Spielmodus (läuft im Tempo weiter) und Anhören (spielt das Lied vor, ohne Wertung)
-import { buildSteps, measureOf, songLength } from './song.js';
+import { buildSteps, measureOf, songLength, bpmAt } from './song.js';
 
 export class Player extends EventTarget {
   constructor() {
@@ -7,7 +7,8 @@ export class Player extends EventTarget {
     this.song = null;
     this.mode = 'learn';
     this.hands = ['R', 'L'];
-    this.tempo = 1; // Faktor auf das Liedtempo
+    this.tempo = 1; // Übungstempo: Faktor auf das Zieltempo
+    this.target = null; // Zieltempo in BPM für das Grundtempo des Lieds (null = wie im Lied)
     this.pos = 0; // aktuelle Position in Vierteln
     this.stepIndex = 0;
     this.steps = [];
@@ -33,6 +34,14 @@ export class Player extends EventTarget {
 
   setHands(hands) { this.hands = hands; this.rebuild(); this.seek(this.pos); }
   setMode(mode) { this.stop(); this.mode = mode; this.seek(this.pos); }
+
+  // Tatsächliches Tempo an Position t: Liedtempo (mit Tempowechseln) × Zieltempo/Grundtempo × Übungstempo
+  bpmAt(t) {
+    if (!this.song) return 90;
+    const scale = this.target ? this.target / this.song.bpm : 1;
+    return bpmAt(this.song, t) * scale * this.tempo;
+  }
+  msPerBeat(t) { return 60000 / this.bpmAt(t); }
 
   get currentStep() { return this.steps[this.stepIndex] || null; }
 
@@ -130,7 +139,7 @@ export class Player extends EventTarget {
     let last = performance.now();
     const tick = now => {
       if (!this.running) return;
-      const beats = (now - last) / 60000 * this.song.bpm * this.tempo;
+      const beats = (now - last) / 60000 * this.bpmAt(this.pos);
       last = now;
       const before = this.pos;
       this.pos += beats;

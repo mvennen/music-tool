@@ -49,7 +49,8 @@
   <div class="seg" role="radiogroup" aria-label="Was du spielst" title="Beim Spielen klingt die andere Hand mit (Ton-Auswahl). Am SL: Track ◀/▶">
     <button data-hands="R">Melodie (rechts)</button><button data-hands="RL" class="on">Beide</button><button data-hands="L">Bass (links)</button>
   </div>
-  <label class="tempo">Tempo <input id="tempo" type="range" min="0.3" max="1.2" step="0.05" value="0.7"> <b id="tempoVal">70 %</b></label>
+  <label class="tempo" title="Übungstempo in Prozent vom Zieltempo">Tempo <input id="tempo" type="range" min="0.3" max="1.2" step="0.05" value="0.7"> <b id="tempoVal">70 %</b></label>
+  <label class="tempo" id="targetBox" title="Zieltempo dieses Lieds in Vierteln pro Minute (BPM). Vorgabe aus dem Lied; Tempowechsel im Lied werden mitgerechnet.">Ziel <input id="targetBpm" type="number" min="20" max="300" step="1" inputmode="numeric"> BPM <button id="targetReset" class="small" title="Zurück auf die Vorgabe des Lieds">Vorgabe</button></label>
   <button id="play" disabled>Start</button>
   <button id="start" title="Auch Stop am Keyboard (wenn es steht) oder Pos1">Zum Anfang</button>
   <button id="markBtn" title="Marke am Anfang dieses Takts setzen oder entfernen (Taste M)">Marke setzen</button>
