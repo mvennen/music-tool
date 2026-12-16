@@ -44,6 +44,19 @@ export class Player extends EventTarget {
     return this.song.notes.filter(n => this.hands.includes(n.hand) && !this.done.has(n) && n.t <= this.pos && this.pos < n.t + Math.min(n.dur, 0.5));
   }
 
+  // Noten, die zusammen mit anderen angeschlagen werden sollen, aber fehlen: Lernen = andere Töne des
+  // Akkords sind gedrückt, diese nicht; Spielen = ein Ton mit gleicher Startzeit ist schon getroffen, dieser nicht
+  get missing() {
+    const exp = this.expected;
+    if (exp.length < 2) return [];
+    if (this.mode === 'learn') {
+      if (!exp.some(n => this.pressed.has(n.pitch))) return [];
+      return exp.filter(n => !this.pressed.has(n.pitch));
+    }
+    if (this.mode !== 'play') return [];
+    return exp.filter(n => this.song.notes.some(m => m !== n && m.t === n.t && this.done.has(m)));
+  }
+
   // Noten, die schon angeschlagen sind und noch gehalten werden sollen
   get held() {
     if (!this.song) return [];
@@ -96,7 +109,7 @@ export class Player extends EventTarget {
     this.#emit();
   }
 
-  noteOff(pitch) { this.pressed.delete(pitch); }
+  noteOff(pitch) { if (this.pressed.delete(pitch)) this.#emit(); }
 
   play() {
     if (this.mode === 'learn' || !this.song || this.running) return;

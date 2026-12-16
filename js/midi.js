@@ -107,13 +107,15 @@ export class Midi extends EventTarget {
   }
 
   // Tasten-LED: index 0-60 = Taste von links. color = Index aus Novations Farbpalette, 0 = aus
-  keyLed(pitch, color) {
+  // flash: blinken (Kanal 2); zum Blinken zwischen Farbe und aus wird die feste Farbe (Kanal 16) auf aus gesetzt
+  keyLed(pitch, color, flash = false) {
     const i = pitch - this.lowestKey;
     if (i < 0 || i > 60) return;
-    this.#send([0x9F, i, color]);
+    if (flash) { this.#send([0x9F, i, 0]); this.#send([0x91, i, color]); }
+    else this.#send([0x9F, i, color]);
   }
 
-  clearKeyLeds() { for (let i = 0; i <= 60; i++) this.#send([0x9F, i, 0]); }
+  clearKeyLeds() { for (let i = 0; i <= 60; i++) { this.#send([0x9F, i, 0]); this.#send([0x91, i, 0]); } }
 
   // Bildschirme über den Drehreglern auf "Box"-Layout stellen (8 Spalten mit je 3 Kästen à 2 Zeilen)
   setupScreens() {
