@@ -768,25 +768,37 @@ $('accomp').onchange = e => { cfg = settings.set({ accomp: e.target.checked }); 
 
 // Lernen: hat man einen Schritt geschafft, spielt der Computer die Töne der anderen Hand bis zum nächsten Schritt,
 // im eingestellten Tempo ab dem eigenen Anschlag
-let accompTimers = [];
-function clearAccomp() { accompTimers.forEach(clearTimeout); accompTimers = []; }
+let accompTimers = []; // [{id, play}]
+function clearAccomp() { accompTimers.forEach(x => clearTimeout(x.id)); accompTimers = []; }
+// Was noch aussteht, sofort spielen (man war schneller als das Tempo), damit nichts fehlt oder nachklappert
+function flushAccomp() { const rest = accompTimers; accompTimers = []; for (const x of rest) { clearTimeout(x.id); x.play(); } }
+// Töne der anderen Hand von from bis vor to, im Rhythmus ab jetzt
+function scheduleAccomp(from, to) {
+  const msPerBeat = 60000 / (player.song.bpm * player.tempo);
+  const notes = player.song.notes.filter(n => !player.hands.includes(n.hand) && n.t >= from - 1e-6 && n.t < to - 1e-6).sort((a, b) => a.t - b.t);
+  for (const n of notes) {
+    const delay = (n.t - from) * msPerBeat + (n.t > from ? (Math.random() - 0.5) * 16 : 0);
+    const x = { play: () => { accompTimers = accompTimers.filter(y => y !== x); sound.play(n.pitch, n.dur * msPerBeat, humanVel(n)); } };
+    if (delay <= 1) x.play(); else { x.id = setTimeout(x.play, delay); accompTimers.push(x); }
+  }
+}
 player.addEventListener('step', e => {
   if (player.mode !== 'learn' || !accompOn()) return;
+  flushAccomp();
+  scheduleAccomp(e.detail.from, e.detail.to);
+});
+// Nach einem Sprung (z. B. zum Anfang): Töne der anderen Hand vor dem ersten eigenen Ton gleich vorspielen
+player.addEventListener('seeked', e => {
+  clearAccomp();
   const { from, to } = e.detail;
-  const msPerBeat = 60000 / (player.song.bpm * player.tempo);
-  for (const n of player.song.notes) {
-    if (player.hands.includes(n.hand) || n.t < from - 1e-6 || n.t >= to - 1e-6) continue;
-    const delay = (n.t - from) * msPerBeat + (n.t > from ? (Math.random() - 0.5) * 16 : 0);
-    const play = () => sound.play(n.pitch, n.dur * msPerBeat, humanVel(n));
-    if (delay <= 1) play(); else accompTimers.push(setTimeout(play, delay));
-  }
+  if (player.mode !== 'learn' || !accompOn() || !player.song || to - from < 1e-6) return;
+  // nicht weiter als bis zum Anfang des Takts mit dem ersten eigenen Ton zurück
+  const bpmM = player.song.beatsPerMeasure;
+  scheduleAccomp(Math.max(from, Math.floor(to / bpmM + 1e-6) * bpmM), to);
 });
 
-let soundPos = null, lastSeekPos = 0;
+let soundPos = null;
 player.addEventListener('change', () => {
-  // Springen oder Moduswechsel: angefangene Begleitung abbrechen
-  if (player.mode === 'learn' && player.pos < lastSeekPos - 1e-6) clearAccomp();
-  lastSeekPos = player.pos;
   if (!player.song || !player.running || player.mode === 'learn') {
     if (soundPos !== null) { sound.allOff(); soundPos = null; }
     return;
