@@ -1,15 +1,19 @@
 import { Midi, COLORS, LEVELS, ledColor } from './midi.js';
-import { settings, progress, library, accuracy } from './storage.js';
-import { normalizeSong, parseMusicXML, measureOf } from './song.js';
+import { settings, progress, library, accuracy, songPrefs } from './storage.js';
+import { measureOf } from './song.js';
 import { Player } from './player.js';
 import { RollView } from './view.js';
+import { SheetView } from './sheet.js';
 import { addFingering } from './fingering.js';
 import { noteName } from './song.js';
+import { toPackage, levelSong, checkPackage, KEY_RANGE } from './songfile.js';
+import { keyOptions } from './transpose.js';
 
 const $ = id => document.getElementById(id);
 const midi = new Midi();
 const player = new Player();
 const view = new RollView($('roll'));
+const sheet = new SheetView($('sheet'));
 let cfg = settings.get();
 player.tempo = cfg.tempo; $('tempo').value = cfg.tempo;
 player.mode = cfg.mode; player.hands = cfg.hands.split('');
@@ -17,32 +21,91 @@ document.querySelectorAll('[data-mode]').forEach(x => x.classList.toggle('on', x
 document.querySelectorAll('[data-hands]').forEach(x => x.classList.toggle('on', x.dataset.hands === cfg.hands));
 
 // ---------- Lied laden ----------
-function loadSong(song) {
+// pkg: Lied-Paket mit Stufen (songfile.js); levelIdx: Index in pkg.levels; keyIdx: Index in keyOpts
+let pkg = null, levelIdx = 0, keyOpts = [], keyIdx = 0;
+
+function openPackage(p) {
+  pkg = p;
+  const prefs = songPrefs.get(pkg.title) || {};
+  const songs = pkg.levels.map(l => levelSong(pkg, l.level));
+  keyOpts = songs.length ? keyOptions(songs, KEY_RANGE) : [];
+  keyIdx = Math.max(0, keyOpts.findIndex(o => o.semis === prefs.semis && o.steps === prefs.steps));
+  levelIdx = Math.max(0, pkg.levels.findIndex(l => l.level === prefs.level)); // ohne Vorgabe: leichteste Stufe
+  cfg = settings.set({ lastSong: pkg.title });
+  fillLevelControls();
+  showLevel(false);
+}
+
+function fillLevelControls() {
+  const n = pkg.levels.length;
+  $('levelBox').hidden = n < 2;
+  $('level').max = Math.max(0, n - 1); $('level').value = levelIdx;
+  $('keyBox').hidden = keyOpts.length < 2;
+  $('keySel').innerHTML = keyOpts.map((o, i) => `<option value="${i}">${esc(o.label)} (${o.signature}${o.original ? ', Original' : ''}, ${o.black} % schwarze Tasten)</option>`).join('');
+  $('keySel').value = keyIdx;
+}
+
+// Zeigt die gewählte Stufe in der gewählten Tonart. keepPlace: im selben Takt bleiben.
+function showLevel(keepPlace) {
+  const lv = pkg.levels[levelIdx];
+  const tr = keyOpts[keyIdx] || { semis: 0, steps: 0 };
+  const measure = keepPlace && player.song ? measureOf(player.song, player.pos) : 0;
+  const song = levelSong(pkg, lv?.level, tr);
   addFingering(song);
   player.load(song);
-  cfg = settings.set({ lastSong: song.title });
+  if (measure) player.seek(measure * song.beatsPerMeasure);
   runStart = Date.now();
   $('songTitle').textContent = song.title;
-  $('songSub').textContent = [song.titleOriginal, song.composer, song.level ? 'Stufe ' + song.level : ''].filter(Boolean).join(' · ') || ' ';
+  $('songSub').textContent = [song.titleOriginal, song.composer].filter(Boolean).join(' · ') || ' ';
+  $('levelName').textContent = lv ? `${lv.level} · ${lv.name}` : '–';
+  $('level').title = lv?.description || '';
+  const warn = checkPackage(pkg, tr);
+  $('songWarn').hidden = !warn.length; $('songWarn').textContent = warn.join(' ');
   $('play').disabled = player.mode !== 'play';
-  midi.notify(song.title, 'Bereit');
+  $('sheetMsg').textContent = song.xml ? '' : 'Für dieses Lied gibt es kein Notenblatt. Lieder mit Stufen oder MusicXML-Dateien haben eins.';
+  sheet.load(song.xml).catch(err => { $('sheetMsg').textContent = 'Notenblatt konnte nicht angezeigt werden: ' + err.message; });
+  midi.notify(song.title, lv ? `Stufe ${lv.level} ${lv.name}` : 'Bereit');
   lastMeasure = -1;
   update();
 }
 
-$('demo').onclick = async () => {
-  const res = await fetch('songs/ode-an-die-freude.json');
-  loadSong(normalizeSong(await res.json()));
+function setLevel(i) {
+  if (!pkg || !pkg.levels.length) return;
+  i = Math.max(0, Math.min(pkg.levels.length - 1, i));
+  if (i === levelIdx) return;
+  levelIdx = i; $('level').value = i;
+  songPrefs.set(pkg.title, { level: pkg.levels[i].level });
+  showLevel(true);
+}
+$('level').oninput = e => setLevel(+e.target.value);
+$('keySel').onchange = e => {
+  keyIdx = +e.target.value;
+  const o = keyOpts[keyIdx];
+  songPrefs.set(pkg.title, { semis: o.semis, steps: o.steps });
+  showLevel(true);
 };
-async function loadDemo() { const res = await fetch('songs/ode-an-die-freude.json'); return normalizeSong(await res.json()); }
+
+// Ansicht: Notenblatt oder Notenbahn
+function setView(v) {
+  cfg = settings.set({ view: v });
+  document.querySelectorAll('[data-view]').forEach(x => x.classList.toggle('on', x.dataset.view === v));
+  $('main').classList.toggle('sheet', v === 'sheet');
+  view.keysOnly = v === 'sheet';
+  sheet.show(v === 'sheet');
+  view.resize();
+}
+document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => setView(b.dataset.view));
+
+async function loadDemo() { const res = await fetch('songs/ode-an-die-freude.json'); return toPackage(await res.json()); }
+$('demo').onclick = async () => openPackage(await loadDemo());
 
 $('file').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
   try {
-    const text = await f.text();
-    const song = /\.json$/i.test(f.name) ? normalizeSong(JSON.parse(text)) : parseMusicXML(text);
-    library.put(song);
-    loadSong(song);
+    const p = toPackage(await f.text(), f.name);
+    if (p.levels.length) levelSong(p, p.levels[0].level); // prüft, ob die Datei lesbar ist
+    library.put(p);
+    openPackage(p);
   } catch (err) { $('songSub').textContent = 'Konnte die Datei nicht lesen: ' + err.message; }
   e.target.value = '';
 };
@@ -98,9 +161,11 @@ const togglePlay = () => player.toggle();
 $('play').onclick = togglePlay;
 $('back').onclick = () => player.back();
 addEventListener('keydown', e => {
-  if (e.target.tagName === 'INPUT') return;
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
   if (e.code === 'Space') { e.preventDefault(); togglePlay(); }
   if (e.code === 'ArrowLeft') { e.preventDefault(); player.back(); }
+  if (e.code === 'ArrowUp') { e.preventDefault(); setLevel(levelIdx + 1); }
+  if (e.code === 'ArrowDown') { e.preventDefault(); setLevel(levelIdx - 1); }
 });
 
 // ---------- Anzeige, LEDs, Display ----------
@@ -150,7 +215,11 @@ function syncHandScreens() {
 
 addEventListener('pagehide', () => { midi.clearKeyLeds(); midi.setLightGuide(false); });
 
-(function loop() { view.draw(player); requestAnimationFrame(loop); })();
+(function loop() {
+  view.draw(player);
+  if (player.song) sheet.update(player.pos, player.expected, player.held);
+  requestAnimationFrame(loop);
+})();
 
 // ---------- Erfolge ----------
 let runStart = Date.now();
@@ -158,6 +227,7 @@ function saveProgress() {
   if (!player.song) return;
   progress.add(player.song.title, {
     date: new Date().toISOString(), mode: player.mode, hands: player.hands.join(''),
+    level: player.song.level, key: keyOpts[keyIdx]?.label || '',
     tempo: player.tempo, seconds: Math.round((Date.now() - runStart) / 1000), ...player.stats,
   });
   player.stats = { hits: 0, misses: 0, wrong: 0 };
@@ -173,13 +243,15 @@ function renderProgress() {
     const runs = all[t] || [];
     const best = runs.reduce((m, r) => Math.max(m, accuracy(r)), 0);
     const last = runs[runs.length - 1];
-    const lastTxt = last ? `${new Date(last.date).toLocaleDateString('de-DE')} · ${last.mode === 'play' ? 'Spielen' : 'Lernen'} · ${HANDS[last.hands] || last.hands} · ${Math.round(last.tempo * 100)} % · ${accuracy(last)} %` : 'noch nicht gespielt';
-    return `<li><div><b>${esc(t)}</b><span class="mute">${runs.length} Durchgänge · beste Trefferquote ${best} %<br>Zuletzt: ${esc(lastTxt)}</span></div>${lib[t] ? `<button data-open="${esc(t)}">Öffnen</button>` : ''}</li>`;
+    const lastTxt = last ? `${new Date(last.date).toLocaleDateString('de-DE')} · ${last.level ? 'Stufe ' + last.level + ' · ' : ''}${last.mode === 'play' ? 'Spielen' : 'Lernen'} · ${HANDS[last.hands] || last.hands} · ${Math.round(last.tempo * 100)} % · ${accuracy(last)} %` : 'noch nicht gespielt';
+    const levels = [...new Set(runs.map(r => r.level).filter(Boolean))].sort();
+    const perLevel = levels.map(l => `Stufe ${l}: ${runs.filter(r => r.level === l).reduce((m, r) => Math.max(m, accuracy(r)), 0)} %`).join(' · ');
+    return `<li><div><b>${esc(t)}</b><span class="mute">${runs.length} Durchgänge · beste Trefferquote ${best} %${perLevel ? '<br>' + esc(perLevel) : ''}<br>Zuletzt: ${esc(lastTxt)}</span></div>${lib[t] ? `<button data-open="${esc(t)}">Öffnen</button>` : ''}</li>`;
   }).join('') : '<li class="mute">Noch keine Erfolge. Spiel ein Lied bis zum Ende.</li>';
 }
 $('progressList').onclick = e => {
   const t = e.target.closest('[data-open]')?.dataset.open;
-  if (t && library.get(t)) { loadSong(normalizeSong(library.get(t))); $('progressDlg').close(); }
+  if (t && library.get(t)) { openPackage(toPackage(library.get(t))); $('progressDlg').close(); }
 };
 $('progressBtn').onclick = () => { renderProgress(); $('progressDlg').showModal(); };
 
@@ -207,8 +279,11 @@ $('settingsBtn').onclick = () => { $('clearProgress').textContent = 'Alle Erfolg
 document.querySelectorAll('dialog [data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
 
 // Zuletzt geöffnetes Lied wieder laden
+setView(cfg.view);
 (async () => {
   const saved = cfg.lastSong && library.get(cfg.lastSong);
-  if (saved) loadSong(normalizeSong(saved));
-  else if (cfg.lastSong === 'Ode an die Freude') loadSong(await loadDemo());
+  try {
+    if (saved) openPackage(toPackage(saved));
+    else if (cfg.lastSong === 'Ode an die Freude') openPackage(await loadDemo());
+  } catch (err) { $('songSub').textContent = 'Konnte das letzte Lied nicht öffnen: ' + err.message; }
 })();

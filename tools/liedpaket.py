@@ -1,0 +1,133 @@
+"""Baut Lied-Pakete (musiktool-lied, Version 2) aus einer kompakten Notenschreibweise.
+
+Schreibweise je Takt und Hand, durch Leerzeichen getrennt:
+  C5/4      Ton und Dauer in Sechzehnteln (1 = Sechzehntel, 2 = Achtel, 4 = Viertel, 6 = punktierte Viertel, 8 = Halbe, 16 = Ganze)
+  Eb5/2.    b = erniedrigt, # = erhöht; Punkt am Ende = staccato, Minus = tenuto
+  C3+E3+G3/8  Akkord
+  r/4       Pause
+Aufruf: python3 tools/liedpaket.py songs/ode-an-die-freude.json   (baut das Beispiellied)
+"""
+import json, sys
+from xml.sax.saxutils import escape
+
+TYPES = {1: ('16th', 0), 2: ('eighth', 0), 3: ('eighth', 1), 4: ('quarter', 0), 6: ('quarter', 1), 8: ('half', 0), 12: ('half', 1), 16: ('whole', 0)}
+KINDS = {'': 'major', 'm': 'minor', '7': 'dominant', 'maj7': 'major-seventh', 'm7': 'minor-seventh'}
+
+
+def parse_pitch(p):
+    step, rest, alter = p[0], p[1:], 0
+    while rest and rest[0] in 'b#':
+        alter += -1 if rest[0] == 'b' else 1
+        rest = rest[1:]
+    return step, alter, int(rest)
+
+
+def note_xml(tok, staff, voice):
+    art = ''
+    if tok.endswith('.'): art, tok = 'staccato', tok[:-1]
+    elif tok.endswith('-'): art, tok = 'tenuto', tok[:-1]
+    pitches, dur = tok.split('/')
+    dur = int(dur)
+    typ, dots = TYPES[dur]
+    out = []
+    for i, p in enumerate(pitches.split('+')):
+        x = '<note>' + ('<chord/>' if i else '')
+        if p == 'r':
+            x += '<rest/>'
+        else:
+            s, a, o = parse_pitch(p)
+            x += f'<pitch><step>{s}</step>' + (f'<alter>{a}</alter>' if a else '') + f'<octave>{o}</octave></pitch>'
+        x += f'<duration>{dur}</duration><voice>{voice}</voice><type>{typ}</type>' + '<dot/>' * dots + f'<staff>{staff}</staff>'
+        if art and p != 'r' and i == 0:
+            x += f'<notations><articulations><{art}/></articulations></notations>'
+        out.append(x + '</note>')
+    return ''.join(out), dur
+
+
+def harmony_xml(sym):
+    root, rest = sym[0], sym[1:]
+    alter = 0
+    if rest[:1] in ('b', '#'):
+        alter, rest = (-1 if rest[0] == 'b' else 1), rest[1:]
+    x = f'<root><root-step>{root}</root-step>' + (f'<root-alter>{alter}</root-alter>' if alter else '') + '</root>'
+    return f'<harmony>{x}<kind text="{escape(rest)}">{KINDS.get(rest, "major")}</kind></harmony>'
+
+
+def build(measures, chords, *, title, composer, fifths, mode, bpm, tempo_word='', beats=4):
+    """measures: Liste von (rechts, links oder None); chords: je Takt Liste von (Sechzehntel, Symbol)"""
+    full = beats * 4
+    out = []
+    for mi, (rh, lh) in enumerate(measures):
+        x = f'<measure number="{mi + 1}">'
+        if mi == 0:
+            x += (f'<attributes><divisions>4</divisions><key><fifths>{fifths}</fifths><mode>{mode}</mode></key>'
+                  f'<time><beats>{beats}</beats><beat-type>4</beat-type></time><staves>2</staves>'
+                  '<clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>'
+                  '<direction placement="above"><direction-type><words font-weight="bold">'
+                  f'{escape(tempo_word or " ")}</words></direction-type><sound tempo="{bpm}"/></direction>')
+        ch, pos = dict(chords[mi]), 0
+        for tok in rh.split():
+            if pos in ch:
+                x += harmony_xml(ch.pop(pos))
+            nx, d = note_xml(tok, 1, 1)
+            x += nx
+            pos += d
+        assert pos == full, (mi + 1, 'rechts', pos)
+        x += f'<backup><duration>{full}</duration></backup>'
+        if lh:
+            pos = 0
+            for tok in lh.split():
+                nx, d = note_xml(tok, 2, 5)
+                x += nx
+                pos += d
+            assert pos == full, (mi + 1, 'links', pos)
+        else:
+            x += note_xml(f'r/{full}', 2, 5)[0]
+        if mi == len(measures) - 1:
+            x += '<barline location="right"><bar-style>light-heavy</bar-style></barline>'
+        out.append(x + '</measure>')
+    return ('<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0">'
+            f'<work><work-title>{escape(title)}</work-title></work>'
+            f'<identification><creator type="composer">{escape(composer)}</creator></identification>'
+            '<part-list><score-part id="P1"><part-name>Klavier</part-name></score-part></part-list>'
+            '<part id="P1">' + ''.join(out) + '</part></score-partwise>')
+
+
+def package(meta, order, chords, levels, **opts):
+    """levels: Liste von (Nummer, Name, Beschreibung, rechts{}, links{} oder None)"""
+    res = dict(format='musiktool-lied', version=2, **meta, levels=[])
+    for n, name, desc, rh, lh in levels:
+        ms = [(rh[k], lh[k] if lh else None) for k in order]
+        xml = build(ms, chords, title=meta['title'], composer=meta.get('composer', ''), bpm=meta['bpm'], **opts)
+        res['levels'].append({'level': n, 'name': name, 'description': desc, 'musicxml': xml})
+    return res
+
+
+def ode():
+    C, G = [(0, 'C')], [(0, 'G')]
+    CG = [(0, 'C'), (8, 'G')]
+    order = ['a', 'b', 'c', 'd', 'a', 'b', 'c', 'e']
+    chords = [C, G, C, CG, C, G, C, [(0, 'G'), (8, 'C')]]
+    rh = {'a': 'E4/4 E4/4 F4/4 G4/4', 'b': 'G4/4 F4/4 E4/4 D4/4', 'c': 'C4/4 C4/4 D4/4 E4/4',
+          'd': 'E4/6 D4/2 D4/8', 'e': 'D4/6 C4/2 C4/8'}
+    rh1 = dict(rh, d='E4/4 D4/4 D4/8', e='D4/4 C4/4 C4/8')
+    root = {'a': 'C3/16', 'b': 'G2/16', 'c': 'C3/16', 'd': 'C3/8 G2/8', 'e': 'G2/8 C3/8'}
+    triad = {'a': 'C3+E3+G3/16', 'b': 'B2+D3+G3/16', 'c': 'C3+E3+G3/16', 'd': 'C3+E3+G3/8 B2+D3+G3/8', 'e': 'B2+D3+G3/8 C3+E3+G3/8'}
+    fifth = {'a': 'C3/4 G3/4 C3/4 G3/4', 'b': 'G2/4 D3/4 G2/4 D3/4', 'c': 'C3/4 G3/4 C3/4 G3/4',
+             'd': 'C3/4 G3/4 G2/4 D3/4', 'e': 'G2/4 D3/4 C3/8'}
+    alberti = {'a': 'C3/2 G3/2 E3/2 G3/2 C3/2 G3/2 E3/2 G3/2', 'b': 'G2/2 D3/2 B2/2 D3/2 G2/2 D3/2 B2/2 D3/2',
+               'c': 'C3/2 G3/2 E3/2 G3/2 C3/2 G3/2 E3/2 G3/2', 'd': 'C3/2 G3/2 E3/2 G3/2 G2/2 D3/2 B2/2 D3/2',
+               'e': 'G2/2 D3/2 B2/2 D3/2 C3+E3+G3/8'}
+    meta = dict(title='Ode an die Freude', titleOriginal='', composer='Ludwig van Beethoven',
+                source='Beispiel (gemeinfrei)', bpm=80)
+    return package(meta, order, chords, [
+        (1, 'Melodie', 'Nur die rechte Hand, nur Viertel und Halbe.', rh1, None),
+        (2, 'Melodie + Bass', 'Links nur der Grundton des Akkords.', rh1, root),
+        (3, 'Melodie + Akkorde', 'Links Dreiklänge bei jedem Akkordwechsel.', rh1, triad),
+        (4, 'Leichte Begleitung', 'Melodie im Originalrhythmus, links Grundton und Quinte.', rh, fifth),
+        (5, 'Original', 'Melodie mit gebrochenen Akkorden links.', rh, alberti),
+    ], fifths=0, mode='major', tempo_word='Moderato')
+
+
+if __name__ == '__main__':
+    json.dump(ode(), open(sys.argv[1], 'w'), ensure_ascii=False, indent=1)

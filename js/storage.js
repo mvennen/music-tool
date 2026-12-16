@@ -15,6 +15,7 @@ export const DEFAULT_SETTINGS = {
   hands: 'RL',
   tempo: 0.7,
   lastSong: null,
+  view: 'sheet',  // 'sheet' = Notenblatt, 'roll' = Notenbahn
 };
 
 export const settings = {
@@ -39,6 +40,12 @@ export const library = {
   put(song) { const all = this.all(); all[song.title] = song; write('library', all); },
   get(title) { return this.all()[title] || null; },
   remove(title) { const all = this.all(); delete all[title]; write('library', all); },
+};
+
+// Gewählte Stufe und Tonart je Lied
+export const songPrefs = {
+  get(title) { return read('songPrefs', {})[title] || null; },
+  set(title, patch) { const all = read('songPrefs', {}); all[title] = { ...all[title], ...patch }; write('songPrefs', all); },
 };
 
 export function accuracy(r) {
