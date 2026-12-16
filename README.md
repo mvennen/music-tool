@@ -4,12 +4,13 @@
 
 - **Lernen:** wartet, bis du die richtigen Tasten drückst.
 - **Spielen:** läuft im eingestellten Tempo weiter und zählt Treffer.
+- **Melodie, Bass oder beides:** Die Auswahl „Melodie (rechts) / Beide / Bass (links)“ legt fest, was du übst. Im Modus „Spielen“ spielt der Spieler die andere Hand mit dem gewählten Ton mit. Am SL wechselst du mit Track ◀/▶.
 - **Pedale:** In den Einstellungen wählbar, was das Pedal in der Buchse „Sustain“ und in der Buchse „Footswitch“ tut: Takt zurück, zum Anfang, Start/Stopp, Haltepedal (der Spieler ignoriert es) oder nichts. Die Footswitch-Buchse wird einmal angelernt.
 - Tasten am Keyboard: Zurück = Takt zurück, Vor = Takt vor, Stop = anhalten bzw. zum Anfang, Play = Spielen/Anhören starten, Loop = Modus wechseln. Pfeil links: Takt zurück.
 - **Zum Anfang:** Knopf, Pos1 oder zweimal Stop am Keyboard (Stop, wenn es schon steht).
 - **Sprungmarken:** Knopf „Marke“ oder Taste M setzt bzw. entfernt eine Marke am aktuellen Takt. Über die Auswahl daneben springst du hin, ein Pedal kann „Zur Marke davor“: einmal treten = zurück zur letzten Marke, zweimal schnell = zur Marke davor. Marken werden mit dem Lied in „Meine Lieder“ gespeichert.
 - **Pads am SL:** Die 16 Pads sind Speicherplätze für Sprungmarken (keine Töne). Länger als 3 Sekunden halten speichert den aktuellen Takt auf dem Pad, kurz drücken springt hin. Belegte Pads leuchten, das Pad des aktuellen Abschnitts hell. Mit den Pfeiltasten links neben den Pads wechselst du zwischen 8 Bänken (128 Plätze). Die Pads werden mit dem Lied gespeichert.
-- **Bücher:** In „Meine Lieder“ ordnest du jedes Lied einem Buch zu. Die Liste ist nach Büchern gruppiert, jedes Lied zeigt Details (Takte, Länge, Noten, Stufen, wie oft gespielt, beste Trefferquote, Übungszeit, Marken).
+- **Bücher:** In „Meine Lieder“ wählst du neben jedem Lied ein Buch aus oder legst dort gleich ein neues an. Jedes Buch hat Name, Infos (z. B. Autor, Verlag, Notizen) und optional ein Cover-Bild. Die Liste ist nach Büchern gruppiert, „Details“ zeigt pro Lied Takte, Länge, Noten, Stufen, wie oft gespielt, beste Trefferquote, Übungszeit und Marken.
 - **iPad/iPhone:** „iPad koppeln“ zeigt einen QR-Code. Mit der Kamera scannen, dann erscheint dasselbe Notenblatt auf dem iPad oder iPhone und läuft live mit (Stufe, Tonart, Position). Tippen auf eine Note dort springt am Laptop hin. Die Verbindung vermittelt der kostenlose PeerJS-Dienst, die Noten laufen direkt zwischen den Geräten (WebRTC).
 - **Fingersätze:** werden für das ganze Lied optimiert (Daumen-Untersatz, Übersetzen, Spreizungen, schwarze Tasten). Fingersätze aus der Lied-Datei haben Vorrang.
 - Fehlt ein Ton, der zusammen mit anderen angeschlagen werden soll (Akkord), blinkt seine Tasten-LED.

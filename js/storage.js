@@ -40,21 +40,26 @@ export const progress = {
 // Lieder, die aus Dateien geöffnet wurden, bleiben verfügbar
 // Lieder liegen in IndexedDB, weil ein Lied mit Notenblatt schnell mehrere hundert KB groß ist
 // (localStorage hat nur etwa 5 MB). Einträge: {title, pkg, added, opened}.
-const DB_NAME = 'musiktool', STORE = 'songs';
+const DB_NAME = 'musiktool', STORE = 'songs', BOOKS = 'books';
 let dbPromise = null;
 function db() {
   dbPromise ??= new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: 'title' });
+    const req = indexedDB.open(DB_NAME, 2);
+    req.onupgradeneeded = () => {
+      const d = req.result;
+      if (!d.objectStoreNames.contains(STORE)) d.createObjectStore(STORE, { keyPath: 'title' });
+      // Bücher: {name, info, cover (Bild als data-URL), added}
+      if (!d.objectStoreNames.contains(BOOKS)) d.createObjectStore(BOOKS, { keyPath: 'name' });
+    };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   }).then(async d => { await migrate(d); return d; });
   return dbPromise;
 }
-function tx(d, mode, fn) {
+function tx(d, mode, fn, store = STORE) {
   return new Promise((resolve, reject) => {
-    const t = d.transaction(STORE, mode);
-    const req = fn(t.objectStore(STORE));
+    const t = d.transaction(store, mode);
+    const req = fn(t.objectStore(store));
     t.oncomplete = () => resolve(req?.result);
     t.onerror = () => reject(t.error);
     t.onabort = () => reject(t.error || new Error('Speichern abgebrochen (Speicher voll?)'));
@@ -99,6 +104,40 @@ export const library = {
     if (e) await tx(d, 'readwrite', st => st.put({ ...e, opened: new Date().toISOString() }));
   },
   async remove(title) { await tx(await db(), 'readwrite', st => st.delete(title)); },
+};
+
+async function moveSongs(d, from, to) {
+  const songs = (await tx(d, 'readonly', st => st.getAll())) || [];
+  for (const e of songs) if (e.book === from) await tx(d, 'readwrite', st => st.put({ ...e, book: to }));
+}
+// Bücher mit Infos und Cover. Ein Lied gehört über sein Feld book (Name des Buchs) dazu.
+export const bookShelf = {
+  async all() {
+    const d = await db();
+    const books = (await tx(d, 'readonly', st => st.getAll(), BOOKS)) || [];
+    // Bücher, die nur über Lieder bekannt sind (ältere Versionen), ebenfalls zeigen
+    const songs = (await tx(d, 'readonly', st => st.getAll())) || [];
+    const names = new Set(books.map(b => b.name));
+    for (const e of songs) if (e.book && !names.has(e.book)) { names.add(e.book); books.push({ name: e.book }); }
+    return books.sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  },
+  async get(name) { return (await tx(await db(), 'readonly', st => st.get(name), BOOKS)) || null; },
+  // Speichern; oldName: bisheriger Name beim Umbenennen (die Lieder ziehen mit um)
+  async save(book, oldName = null) {
+    const d = await db();
+    const prev = oldName ? await tx(d, 'readonly', st => st.get(oldName), BOOKS) : null;
+    await tx(d, 'readwrite', st => st.put({ added: prev?.added || new Date().toISOString(), ...book }), BOOKS);
+    if (oldName && oldName !== book.name) {
+      await tx(d, 'readwrite', st => st.delete(oldName), BOOKS);
+      await moveSongs(d, oldName, book.name);
+    }
+  },
+  // Buch löschen: die Lieder bleiben, nur ohne Buch
+  async remove(name) {
+    const d = await db();
+    await tx(d, 'readwrite', st => st.delete(name), BOOKS);
+    await moveSongs(d, name, null);
+  },
 };
 
 // Gewählte Stufe und Tonart je Lied

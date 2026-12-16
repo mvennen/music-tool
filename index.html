@@ -46,8 +46,8 @@
   <div class="seg" role="radiogroup" aria-label="Modus">
     <button data-mode="learn" class="on">Lernen</button><button data-mode="play">Spielen</button><button data-mode="listen">Anhören</button>
   </div>
-  <div class="seg" role="radiogroup" aria-label="Hände">
-    <button data-hands="R">Rechts</button><button data-hands="L">Links</button><button data-hands="RL" class="on">Beide</button>
+  <div class="seg" role="radiogroup" aria-label="Was du spielst" title="Beim Spielen klingt die andere Hand mit (Ton-Auswahl). Am SL: Track ◀/▶">
+    <button data-hands="R">Melodie (rechts)</button><button data-hands="RL" class="on">Beide</button><button data-hands="L">Bass (links)</button>
   </div>
   <label class="tempo">Tempo <input id="tempo" type="range" min="0.3" max="1.2" step="0.05" value="0.7"> <b id="tempoVal">70 %</b></label>
   <button id="play" disabled>Start</button>
@@ -66,7 +66,7 @@
 <footer>
   <span id="pos">Takt –</span>
   <span id="stats"></span>
-  <span class="mute">Leertaste: Start/Stopp · ←/→: Takt zurück/vor · ↑/↓: Stufe · SL: ◀◀/▶▶ Takt, Stop 2× = Anfang, Loop = Modus · Klick auf eine Note: ab dort weiter</span>
+  <span class="mute">Leertaste: Start/Stopp · ←/→: Takt zurück/vor · ↑/↓: Stufe · SL: ◀◀/▶▶ Takt, Track ◀/▶ Melodie/Beide/Bass, Stop 2× = Anfang, Loop = Modus · Klick auf eine Note: ab dort weiter</span>
   <span id="version" class="mute" title="Stand der Seite"></span>
 </footer>
 <dialog id="settingsDlg">
@@ -85,10 +85,17 @@
 </dialog>
 <dialog id="songsDlg">
   <h2>Meine Lieder</h2>
-  <p class="mute">Jedes Lied, das du mit „Lied öffnen“ lädst, bleibt hier in diesem Browser gespeichert. Ein Lied mit gleichem Titel ersetzt das alte. Unter „Details“ legst du ein Lied in ein Buch.</p>
+  <p class="mute">Jedes Lied, das du mit „Lied öffnen“ lädst, bleibt hier in diesem Browser gespeichert. Ein Lied mit gleichem Titel ersetzt das alte. Mit der Auswahl neben einem Lied legst du es in ein Buch.</p>
   <ul id="songList" class="list"></ul>
-  <datalist id="bookList"></datalist>
-  <div class="row"><label class="btn">Lied öffnen<input id="file2" type="file" accept=".json,.musicxml,.xml" hidden></label><button data-close class="pri">Schließen</button></div>
+  <div class="row"><label class="btn">Lied öffnen<input id="file2" type="file" accept=".json,.musicxml,.xml" hidden></label><button id="newBook">Neues Buch</button><button data-close class="pri">Schließen</button></div>
+</dialog>
+<dialog id="bookDlg">
+  <h2 id="bookDlgTitle">Buch</h2>
+  <label>Name <input id="bookName" placeholder="z. B. Ghibli Piano Collection"></label>
+  <label>Infos <textarea id="bookInfo" rows="4" placeholder="Autor, Verlag, Schwierigkeit, Notizen …"></textarea></label>
+  <div class="coverbox"><div id="coverPrev"></div><div class="row"><label class="btn">Cover wählen<input id="coverFile" type="file" accept="image/*" hidden></label><button id="coverDel">Cover entfernen</button></div></div>
+  <p id="bookMsg" class="mute"></p>
+  <div class="row"><button id="bookDel">Buch löschen</button><button data-close>Abbrechen</button><button id="bookSave" class="pri">Speichern</button></div>
 </dialog>
 <dialog id="linkDlg">
   <h2>Noten auf iPad oder iPhone</h2>
