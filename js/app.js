@@ -9,6 +9,7 @@ import { noteName } from './song.js';
 import { toPackage, levelSong, checkPackage, KEY_RANGE, readSongFile, songContainer, fileNameFor } from './songfile.js';
 import { previewPng } from './preview.js';
 import { readZip, writeZip, isZip, text as zipText } from './zip.js';
+import { isBook, readBook, bookZip, bookFileName } from './bookfile.js';
 import { keyOptions, registerOptions } from './transpose.js';
 import { Sound } from './sound.js';
 import { Link } from './link.js';
@@ -252,7 +253,12 @@ $('file').onchange = $('file2').onchange = async e => {
   if (e.target.id === 'file2') $('songsDlg').close();
   const f = e.target.files[0]; if (!f) return;
   try {
-    const p = await readSongFile(f.name, new Uint8Array(await f.arrayBuffer()));
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    if (isZip(bytes)) {
+      const files = await readZip(bytes);
+      if (isBook(files)) { e.target.value = ''; await importBook(files, msg => { $('songSub').textContent = msg; }); return; }
+    }
+    const p = await readSongFile(f.name, bytes);
     if (p.levels.length) levelSong(p, p.levels[0].level); // prüft, ob die Datei lesbar ist
     openPackage(p);
     const r = await library.put(p);
@@ -623,7 +629,10 @@ async function renderSongs() {
   shelf = await bookShelf.all();
   const runsAll = progress.all();
   if (!list.length && !shelf.length) { $('songList').innerHTML = '<li class="mute">Noch keine Lieder gespeichert. Lade eins mit „Lied öffnen“, dann steht es hier.</li>'; return; }
-  const groups = [...shelf.map(b => [b, list.filter(e => e.book === b.name)]), [null, list.filter(e => !e.book || !shelf.some(b => b.name === e.book))]]
+  // Im Buch in Buchreihenfolge (beim Einlesen eines Buchpakets gesetzt), sonst nach Seite, dann Titel
+  const inBook = name => list.filter(e => e.book === name)
+    .sort((a, b) => (a.bookOrder ?? a.pkg?.page ?? 1e9) - (b.bookOrder ?? b.pkg?.page ?? 1e9) || a.title.localeCompare(b.title, 'de'));
+  const groups = [...shelf.map(b => [b, inBook(b.name)]), [null, list.filter(e => !e.book || !shelf.some(b => b.name === e.book))]]
     .filter(([b, l]) => b || l.length);
   $('songList').innerHTML = groups.map(([book, items]) => (book
     ? `<li class="book">${book.cover ? `<img class="cover" src="${book.cover}" alt="">` : '<span class="cover none">📖</span>'}<div><b>${esc(book.name)}</b><span class="mute">${items.length} ${items.length === 1 ? 'Lied' : 'Lieder'}${book.info ? ' · ' + esc(book.info.split('\n')[0]) : ''}</span></div><button data-editbook="${esc(book.name)}">Buch bearbeiten</button></li>`
@@ -631,7 +640,7 @@ async function renderSongs() {
     + (items.length ? '' : '<li class="mute">Noch keine Lieder in diesem Buch. Wähle bei einem Lied unten dieses Buch aus.</li>')
     + items.map(e => {
     const p = e.pkg;
-    const sub = [p.titleOriginal, p.composer].filter(Boolean).join(' · ');
+    const sub = [e.book && p.page ? `S. ${p.page}` : '', p.titleOriginal, p.composer].filter(Boolean).join(' · ');
     const st = songStats(p);
     const runs = runsAll[e.title] || [];
     const best = runs.reduce((m, r) => Math.max(m, accuracy(r)), 0);
@@ -645,7 +654,9 @@ async function renderSongs() {
       `${runs.length}× gespielt${runs.length ? ` · beste Trefferquote ${best} % · zuletzt ${last} · geübt ${Math.round(practice / 60)} min` : ''}`,
       `${(e.marks || []).length} Marken · gespeichert am ${new Date(e.added).toLocaleDateString('de-DE')}`,
       p.source ? `Quelle: ${p.source}` : null,
-    ].filter(Boolean).map(esc).join('<br>');
+      ...(p.info ? p.info.split('\n') : []),
+    ].filter(Boolean).map(esc).join('<br>')
+      + (p.lyrics?.length ? '<br><b>Weitere Strophen</b><br>' + p.lyrics.map(esc).join('<br>') : '');
     const vers = e.versions.length > 1 ? ` · Version ${e.active} von ${e.versions.length}` : '';
     const vlist = '<ul class="versions">' + e.versions.map(v => `<li${v.id === e.active ? ' class="on"' : ''}><span>Version ${v.id} · ${new Date(v.added).toLocaleDateString('de-DE')}`
       + ` · ${v.pkg.levels?.length || 0} Stufen${v.pkg.source ? ' · ' + esc(v.pkg.source) : ''}${v.note ? ' · ' + esc(v.note) : ''}</span>`
@@ -697,10 +708,11 @@ $('songList').onclick = async e => {
 };
 
 // ---------- Buch anlegen und bearbeiten ----------
-let bookEdit = { name: null, song: null, cover: null };
+let bookEdit = { name: null, song: null, cover: null, meta: null };
 async function openBookDlg(name, song = null) {
   const b = name ? (await bookShelf.get(name)) || { name } : { name: '' };
-  bookEdit = { name, song, cover: b.cover || null };
+  bookEdit = { name, song, cover: b.cover || null, meta: b.meta || null };
+  $('bookDl').hidden = !name; $('bookDl').disabled = false; $('bookDl').textContent = 'Buch herunterladen';
   $('bookDlgTitle').textContent = name ? 'Buch bearbeiten' : 'Neues Buch';
   $('bookName').value = b.name || '';
   $('bookInfo').value = b.info || '';
@@ -740,7 +752,7 @@ $('bookSave').onclick = async () => {
   const name = $('bookName').value.trim();
   if (!name) { $('bookMsg').textContent = 'Bitte gib dem Buch einen Namen.'; return; }
   if (name !== bookEdit.name && shelf.some(b => b.name === name)) { $('bookMsg').textContent = 'Ein Buch mit diesem Namen gibt es schon.'; return; }
-  await bookShelf.save({ name, info: $('bookInfo').value.trim(), cover: bookEdit.cover }, bookEdit.name);
+  await bookShelf.save({ name, info: $('bookInfo').value.trim(), cover: bookEdit.cover, ...(bookEdit.meta ? { meta: bookEdit.meta } : {}) }, bookEdit.name);
   if (bookEdit.song) await library.setMeta(bookEdit.song, { book: name });
   $('bookDlg').close();
   renderSongs();
@@ -753,6 +765,44 @@ $('bookDel').onclick = async () => {
 };
 $('bookDlg').addEventListener('close', () => { if (bookEdit.song) renderSongs(); });
 $('newBook').onclick = () => openBookDlg(null);
+// Buch als Buchpaket (ZIP): Cover, Buchangaben und je Lied das Liedpaket der aktiven Version, in Buchreihenfolge
+$('bookDl').onclick = async () => {
+  const name = bookEdit.name;
+  const songs = (await library.all()).filter(e => e.book === name)
+    .sort((a, b) => (a.bookOrder ?? a.pkg?.page ?? 1e9) - (b.bookOrder ?? b.pkg?.page ?? 1e9) || a.title.localeCompare(b.title, 'de'));
+  const list = songs.map(e => ({ e, pkg: toPackage(e.pkg) })).filter(x => x.pkg.levels.length);
+  if (!list.length) { $('bookMsg').textContent = 'In diesem Buch sind noch keine Lieder mit Notenblatt.'; return; }
+  $('bookDl').disabled = true;
+  try {
+    const out = [];
+    for (const [i, { e, pkg: p }] of list.entries()) {
+      $('bookMsg').textContent = `Packe Lied ${i + 1} von ${list.length} …`;
+      out.push({ pkg: p, page: p.page ?? null, blob: await packSong(p) });
+    }
+    const b = (await bookShelf.get(name)) || { name };
+    const blob = await bookZip({ name, info: $('bookInfo').value.trim() || b.info, cover: bookEdit.cover, meta: b.meta }, out);
+    download(blob, bookFileName(name));
+    $('bookMsg').textContent = `Heruntergeladen: ${list.length} Lieder, ${Math.round(blob.size / 1024)} KB.`
+      + (songs.length > list.length ? ` ${songs.length - list.length} Lied(er) ohne Notenblatt fehlen.` : '');
+  } catch (err) { $('bookMsg').textContent = 'Konnte das Buch nicht packen: ' + err.message; }
+  $('bookDl').disabled = false;
+};
+// Buchpaket einlesen: Buch anlegen (oder ergänzen), jedes Lied speichern (gleicher Inhalt = keine neue Version)
+async function importBook(files, say) {
+  const { book, songs, skipped } = await readBook(files);
+  const here = await bookShelf.get(book.name);
+  await bookShelf.save(here ? { ...book, ...here, info: here.info || book.info, cover: here.cover || book.cover, meta: { ...book.meta, ...here.meta } } : book);
+  let fresh = 0;
+  for (const [i, s] of songs.entries()) {
+    say(`Lese „${book.name}“: Lied ${i + 1} von ${songs.length} …`);
+    const r = await library.put(s.pkg);
+    if (r.isNew) fresh++;
+    await library.setMeta(s.pkg.title, { book: book.name, bookOrder: s.order });
+  }
+  if (songs[0] && !pkg) openPackage(songs[0].pkg);
+  say(`Buch „${book.name}“ eingelesen: ${songs.length} Lieder (${fresh} neu oder geändert)`
+    + (skipped.length ? `, ${skipped.length} Datei(en) fehlten im Paket` : '') + '. Du findest es unter „Lieder“.');
+}
 
 // ---------- Lied und Liederbuch als Datei ----------
 function download(blob, name) {
@@ -800,6 +850,7 @@ $('libImport').onchange = async e => {
     let buf = new Uint8Array(await f.arrayBuffer()), data;
     if (isZip(buf)) {
       const files = await readZip(buf);
+      if (isBook(files)) { await importBook(files, msg => { $('libMsg').textContent = msg; }); renderSongs(); return; }
       if (!files.has('liederbuch.json')) {
         // ein einzelnes Liedpaket hier eingelesen: wie „Lied öffnen“ speichern
         const p = await readSongFile(f.name, buf);
