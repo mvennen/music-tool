@@ -74,3 +74,7 @@ Fotos und Noten aus Büchern gehören nicht in dieses Repository.
 python3 -m http.server 8000
 ```
 und in Chrome `http://localhost:8000` öffnen.
+
+## FM-1-Synth
+
+Unter `fm1/` läuft die Klang-Engine des M-VAVE FM-1 plus ein Supersaw-/8-Bit-Synth, voll gemappt auf das SL MkIII. Details in [fm1/README.md](fm1/README.md).
