@@ -55,14 +55,15 @@ function openPackage(p) {
 let marks = []; // Takt-Indizes (0 = erster Takt), aufsteigend
 const curMeasure = () => (player.song ? measureOf(player.song, player.pos) : 0);
 function fillMarks() {
-  $('markSel').innerHTML = '<option value="">Zu Marke …</option><option value="0">Anfang</option>'
+  $('markSel').innerHTML = '<option value="">Marken</option><option value="0">Anfang</option>'
     + marks.map(m => `<option value="${m}">Takt ${m + 1}</option>`).join('');
   $('markSel').value = '';
   syncMarkBtn();
 }
 function syncMarkBtn() {
   const has = marks.includes(curMeasure());
-  $('markBtn').textContent = has ? 'Marke entfernen' : 'Marke setzen';
+  const label = (has ? 'Marke entfernen' : 'Marke setzen') + ' (Taste M)';
+  $('markBtn').title = label; $('markBtn').setAttribute('aria-label', label);
   $('markBtn').classList.toggle('on', has);
 }
 function toggleMark() {
@@ -153,8 +154,8 @@ function fillLevelControls() {
   $('keyBox').hidden = keyOpts.length < 2;
   const opt = i => {
     const o = keyOpts[i];
-    const move = o.semis ? `, ${Math.abs(o.semis)} ${Math.abs(o.semis) === 1 ? "Halbton" : "Halbtöne"} ${o.semis > 0 ? 'höher' : 'tiefer'}` : '';
-    return `<option value="${i}">${esc(o.label)} (${o.signature}${o.original ? ', Original' : move}, ${o.black} % schwarze Tasten)</option>`;
+    const move = o.semis ? `${o.semis > 0 ? '+' : '−'}${Math.abs(o.semis)} ${Math.abs(o.semis) === 1 ? 'Halbton' : 'Halbtöne'}` : '';
+    return `<option value="${i}" title="${o.black} % schwarze Tasten">${esc(o.label)} (${o.signature}) · ${o.original ? 'Original' : move} · ${o.black} % schwarz</option>`;
   };
   const idx = keyOpts.map((_, i) => i);
   const easier = idx.filter(i => keyOpts[i].easier), rest = idx.filter(i => i && !keyOpts[i].easier);
@@ -351,7 +352,7 @@ document.querySelectorAll('[data-hands]').forEach(b => b.onclick = () => {
 function showTempo() {
   const pct = Math.round(player.tempo * 100);
   const now = player.song ? Math.round(player.bpmAt(player.pos)) : null;
-  $('tempoVal').textContent = now ? `${pct} % = ${now} BPM` : `${pct} %`;
+  $('tempoVal').textContent = now ? `${pct} % · ${now} BPM` : `${pct} %`;
   if (player.song) {
     $('targetBpm').placeholder = player.song.bpm;
     if (document.activeElement !== $('targetBpm')) $('targetBpm').value = player.target || player.song.bpm;
@@ -373,6 +374,26 @@ showTempo();
 const togglePlay = () => player.toggle();
 $('play').onclick = togglePlay;
 $('back').onclick = () => player.back();
+$('fwd').onclick = () => player.forward();
+
+// ---------- Seitenleiste „Lied anpassen“, Menü, Hilfe ----------
+function setPanel(open) {
+  $('panel').hidden = !open;
+  $('panelBtn').setAttribute('aria-pressed', open);
+  cfg = settings.set({ panel: open });
+  requestAnimationFrame(() => { view.resize(); if (cfg.view === 'sheet') sheet.render(); });
+}
+$('panelBtn').onclick = () => setPanel($('panel').hidden);
+$('panelClose').onclick = () => setPanel(false);
+$('panel').hidden = cfg.panel === false || (cfg.panel == null && innerWidth < 900);
+$('panelBtn').setAttribute('aria-pressed', !$('panel').hidden);
+function setMenu(open) { $('menu').hidden = !open; $('menuBtn').setAttribute('aria-expanded', open); }
+$('menuBtn').onclick = e => { e.stopPropagation(); setMenu($('menu').hidden); };
+$('menu').addEventListener('click', e => { if (e.target.closest('button')) setMenu(false); });
+$('file').addEventListener('change', () => setMenu(false));
+document.addEventListener('click', e => { if (!e.target.closest('.menu')) setMenu(false); });
+addEventListener('keydown', e => { if (e.key === 'Escape') setMenu(false); });
+$('helpBtn').onclick = $('helpMenu').onclick = () => $('helpDlg').showModal();
 function toStart() { player.stop(); player.seek(0); }
 $('start').onclick = toStart;
 addEventListener('keydown', e => {
@@ -450,7 +471,8 @@ function update() {
   const m = measureOf(player.song, player.pos) + 1;
   $('pos').textContent = `Takt ${m}`;
   $('stats').textContent = statsText();
-  $('play').textContent = player.running ? 'Stopp' : 'Start';
+  $('playIcon').setAttribute('d', player.running ? 'M7 5h4v14H7zM13 5h4v14h-4z' : 'M8 5l12 7-12 7z');
+  $('play').setAttribute('aria-label', player.running ? 'Stopp' : 'Start');
   syncHandScreens();
   // Mitteldisplay: Lied, Takt und Stufe bleiben stehen (die kurze Einblendung von notify verschwand nach der ersten Note)
   const total = player.song.measures || measureOf(player.song, player.length - 1e-6) + 1;

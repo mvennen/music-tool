@@ -82,6 +82,15 @@ export class RollView {
     for (const [p, k] of Object.entries(this.keys)) if (k.black) {
       ctx.fillStyle = fillKey(+p, k); ctx.fillRect(k.x, rollH, k.w, kbH * 0.62);
     }
+    // Fingersatz auf den Tasten, die jetzt dran sind
+    for (const n of player.expected) {
+      const k = this.keys[n.pitch]; if (!k || !n.finger) continue;
+      const r = Math.max(7, Math.min(12, k.w / 2 - 2)), cx = k.x + k.w / 2, cy = rollH + (k.black ? kbH * 0.62 - r - 5 : kbH - r - 22);
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = col(n.hand === 'R' ? '--right' : '--left');
+      ctx.font = `700 ${Math.round(r * 1.25)}px "Red Hat Text", system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(n.finger, cx, cy + 1); ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
+    }
     ctx.fillStyle = col('--now'); ctx.fillRect(0, rollH - 2, w, 3);
   }
 }

@@ -1,4 +1,4 @@
-:root{color-scheme:light dark;--bg:light-dark(#f4f5fb,#0b1433);--panel:light-dark(#fff,#131f4a);--ink:light-dark(#0b1433,#eef1ff);--mute:light-dark(#55608a,#9aa6d6);--line:light-dark(#d9ddef,#26346b);
+:root{color-scheme:light dark;--warn:#e8452c;--bg:light-dark(#f4f5fb,#0b1433);--panel:light-dark(#fff,#131f4a);--ink:light-dark(#0b1433,#eef1ff);--mute:light-dark(#55608a,#9aa6d6);--line:light-dark(#d9ddef,#26346b);
 --acc:#4fc1c6;--right:#3b7bf0;--left:#2fae6b;--right-hold:#a9c4f7;--left-hold:#a3dcbc;--wrong:#e8452c;--pressed:#f7e463;--now:#f7e463;--roll:#0b1433;--grid:#1f2c5c;--grid-ink:#6f7cb3}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
@@ -25,6 +25,7 @@ main{min-height:320px;display:flex;flex-direction:column;overflow:hidden}
 #sheet{display:none;flex:1 1 auto;min-height:0;overflow:auto;background:#fff;color:#0b1433;padding:8px 12px}
 main.sheet #sheet{display:block}
 main.sheet #roll{flex:0 0 96px}
+body.app main.sheet #roll{flex:0 0 112px}
 #sheetMsg{padding:24px;margin:0}
 .controls + .controls{padding-top:0}
 .level,.keysel{display:flex;gap:8px;align-items:center}
@@ -73,3 +74,66 @@ button.small{min-height:32px;padding:4px 10px;font-size:14px}
 .list ul.versions{list-style:none;padding:0;margin:8px 0 0;font-size:14px}
 .list ul.versions li{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:4px 0;border:none}
 .list ul.versions li.on span{font-weight:600}
+
+/* ---------- Spieler: Kopfzeile, Notenfläche + Seitenleiste, Übungsleiste ---------- */
+body.app{grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden}
+body.app header{padding:8px 16px;gap:8px 12px;border-bottom:1px solid var(--line);background:var(--panel)}
+body.app h1{font-size:24px}
+body.app header .title{display:flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap;flex:1}
+body.app header .title p{margin:0;font-size:15px}
+body.app header .row{gap:8px}
+body.app header button,body.app header .btn{min-height:40px;padding:6px 12px;gap:6px}
+svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+button.icon{min-width:40px;justify-content:center;padding:6px 10px}
+#panelBtn[aria-pressed=true]{border-color:var(--acc)}
+.pill.dot{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.pill.dot::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--warn)}
+.pill.dot.ok::before{background:#2fae6b}
+.menu{position:relative}
+#menu{position:absolute;right:0;top:46px;z-index:20;display:flex;flex-direction:column;gap:2px;min-width:240px;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px #0b143340}
+#menu[hidden]{display:none}
+#menu button,#menu .btn{border:0;background:none;justify-content:flex-start;width:100%;min-height:40px}
+#menu button:hover,#menu .btn:hover{background:var(--bg)}
+#menu hr{border:0;border-top:1px solid var(--line);margin:4px 0;width:100%}
+#menu #version{margin:6px 10px 2px;font-size:13px}
+body.app main{display:grid;grid-template-columns:minmax(0,1fr) auto;min-height:0;overflow:hidden}
+#stage{display:flex;flex-direction:column;min-height:0;min-width:0}
+body.app #sheet{padding:8px 12px 0}
+#panel{width:300px;border-left:1px solid var(--line);background:var(--panel);overflow:auto;padding:14px 16px;display:flex;flex-direction:column;gap:14px}
+#panel[hidden]{display:none}
+#panel h2{font:700 17px "Red Hat Display",sans-serif;margin:0;display:flex;justify-content:space-between;align-items:center}
+#panel .field{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--mute)}
+#panel .field b{color:var(--ink);font-size:15px;min-width:0}
+#panel select{width:100%;color:var(--ink)}
+#panel input[type=range]{width:100%}
+#panel .seg{align-self:flex-start}
+#panel .seg button{min-height:40px}
+#panel hr{border:0;border-top:1px solid var(--line);margin:0;width:100%}
+#panel label.check{font-size:15px;color:var(--ink);align-items:flex-start}
+#panel label.check input{margin-top:4px}
+#panel p.small{font-size:13px;margin:0}
+footer.bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;padding:10px 16px;background:var(--panel);border-top:1px solid var(--line);font-size:16px}
+.bar .seg button{min-height:42px;padding:6px 12px}
+.bar .seg.hands button.on[data-hands=L]{background:var(--left);color:#fff}
+.bar .seg.hands button.on[data-hands=R]{background:var(--right);color:#fff}
+.bar .seg.hands button.on[data-hands=RL]{background:linear-gradient(90deg,var(--left) 50%,var(--right) 50%);color:#fff}
+.tp{display:inline-flex;align-items:center;gap:6px}
+button.round{width:42px;height:42px;min-height:0;padding:0;border-radius:50%;justify-content:center}
+button.round.big{width:54px;height:54px;background:var(--acc);border-color:var(--acc);color:#0b1433}
+button.round.big svg{width:26px;height:26px;fill:currentColor}
+.pos{display:flex;flex-direction:column;line-height:1.1;min-width:7.5em}
+.pos b{font:800 24px "Red Hat Display",sans-serif}
+.pos span{font-size:13px;color:var(--mute)}
+.bar .tempo{font-size:14px;color:var(--mute)}
+.bar .tempo input{width:96px}
+.bar .tempo b{color:var(--ink);font-size:15px;min-width:10ch}
+.marks{display:inline-flex;gap:6px;align-items:center}
+#markSel{max-width:150px}
+#markBtn.on{background:var(--acc);border-color:var(--acc);color:#0b1433}
+table.keys{border-collapse:collapse;width:100%;font-size:15px}
+table.keys td{padding:6px 4px;border-bottom:1px solid var(--line);vertical-align:top}
+table.keys td:first-child{white-space:nowrap;font-weight:600;padding-right:12px}
+body.app main{position:relative}
+@media (max-width:900px){#panel{position:absolute;right:0;top:0;bottom:0;z-index:15;box-shadow:-8px 0 24px #0b143340}}
+@media (max-width:1100px){body.app header .title p{display:none}body.app h1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}body.app header .title{flex-wrap:nowrap;min-width:6em}}
+@media (max-width:760px){#panelBtn{font-size:0;gap:0}#songsBtn{font-size:0;gap:0}}
