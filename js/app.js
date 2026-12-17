@@ -55,14 +55,15 @@ function openPackage(p) {
 let marks = []; // Takt-Indizes (0 = erster Takt), aufsteigend
 const curMeasure = () => (player.song ? measureOf(player.song, player.pos) : 0);
 function fillMarks() {
-  $('markSel').innerHTML = '<option value="">Zu Marke …</option><option value="0">Anfang</option>'
+  $('markSel').innerHTML = '<option value="">Marken</option><option value="0">Anfang</option>'
     + marks.map(m => `<option value="${m}">Takt ${m + 1}</option>`).join('');
   $('markSel').value = '';
   syncMarkBtn();
 }
 function syncMarkBtn() {
   const has = marks.includes(curMeasure());
-  $('markBtn').textContent = has ? 'Marke entfernen' : 'Marke setzen';
+  const label = (has ? 'Marke entfernen' : 'Marke setzen') + ' (Taste M)';
+  $('markBtn').title = label; $('markBtn').setAttribute('aria-label', label);
   $('markBtn').classList.toggle('on', has);
 }
 function toggleMark() {
@@ -153,8 +154,8 @@ function fillLevelControls() {
   $('keyBox').hidden = keyOpts.length < 2;
   const opt = i => {
     const o = keyOpts[i];
-    const move = o.semis ? `, ${Math.abs(o.semis)} ${Math.abs(o.semis) === 1 ? "Halbton" : "Halbtöne"} ${o.semis > 0 ? 'höher' : 'tiefer'}` : '';
-    return `<option value="${i}">${esc(o.label)} (${o.signature}${o.original ? ', Original' : move}, ${o.black} % schwarze Tasten)</option>`;
+    const move = o.semis ? `${o.semis > 0 ? '+' : '−'}${Math.abs(o.semis)} ${Math.abs(o.semis) === 1 ? 'Halbton' : 'Halbtöne'}` : '';
+    return `<option value="${i}" title="${o.black} % schwarze Tasten">${esc(o.label)} (${o.signature}) · ${o.original ? 'Original' : move} · ${o.black} % schwarz</option>`;
   };
   const idx = keyOpts.map((_, i) => i);
   const easier = idx.filter(i => keyOpts[i].easier), rest = idx.filter(i => i && !keyOpts[i].easier);
@@ -203,6 +204,7 @@ function showLevel(keepPlace) {
   sheet.load(song.xml).catch(err => { $('sheetMsg').textContent = 'Notenblatt konnte nicht angezeigt werden: ' + err.message; });
   midi.notify(song.title, lv ? `Stufe ${lv.level} ${lv.name}` : 'Bereit');
   sendSong();
+  syncChordBox();
   lastMeasure = -1;
   update();
 }
@@ -351,7 +353,7 @@ document.querySelectorAll('[data-hands]').forEach(b => b.onclick = () => {
 function showTempo() {
   const pct = Math.round(player.tempo * 100);
   const now = player.song ? Math.round(player.bpmAt(player.pos)) : null;
-  $('tempoVal').textContent = now ? `${pct} % = ${now} BPM` : `${pct} %`;
+  $('tempoVal').textContent = now ? `${pct} % · ${now} BPM` : `${pct} %`;
   if (player.song) {
     $('targetBpm').placeholder = player.song.bpm;
     if (document.activeElement !== $('targetBpm')) $('targetBpm').value = player.target || player.song.bpm;
@@ -373,6 +375,26 @@ showTempo();
 const togglePlay = () => player.toggle();
 $('play').onclick = togglePlay;
 $('back').onclick = () => player.back();
+$('fwd').onclick = () => player.forward();
+
+// ---------- Seitenleiste „Lied anpassen“, Menü, Hilfe ----------
+function setPanel(open) {
+  $('panel').hidden = !open;
+  $('panelBtn').setAttribute('aria-pressed', open);
+  cfg = settings.set({ panel: open });
+  requestAnimationFrame(() => { view.resize(); if (cfg.view === 'sheet') sheet.render(); });
+}
+$('panelBtn').onclick = () => setPanel($('panel').hidden);
+$('panelClose').onclick = () => setPanel(false);
+$('panel').hidden = cfg.panel === false || (cfg.panel == null && innerWidth < 900);
+$('panelBtn').setAttribute('aria-pressed', !$('panel').hidden);
+function setMenu(open) { $('menu').hidden = !open; $('menuBtn').setAttribute('aria-expanded', open); }
+$('menuBtn').onclick = e => { e.stopPropagation(); setMenu($('menu').hidden); };
+$('menu').addEventListener('click', e => { if (e.target.closest('button')) setMenu(false); });
+$('file').addEventListener('change', () => setMenu(false));
+document.addEventListener('click', e => { if (!e.target.closest('.menu')) setMenu(false); });
+addEventListener('keydown', e => { if (e.key === 'Escape') setMenu(false); });
+$('helpBtn').onclick = $('helpMenu').onclick = () => $('helpDlg').showModal();
 function toStart() { player.stop(); player.seek(0); }
 $('start').onclick = toStart;
 addEventListener('keydown', e => {
@@ -450,7 +472,8 @@ function update() {
   const m = measureOf(player.song, player.pos) + 1;
   $('pos').textContent = `Takt ${m}`;
   $('stats').textContent = statsText();
-  $('play').textContent = player.running ? 'Stopp' : 'Start';
+  $('playIcon').setAttribute('d', player.running ? 'M7 5h4v14H7zM13 5h4v14h-4z' : 'M8 5l12 7-12 7z');
+  $('play').setAttribute('aria-label', player.running ? 'Stopp' : 'Start');
   syncHandScreens();
   // Mitteldisplay: Lied, Takt und Stufe bleiben stehen (die kurze Einblendung von notify verschwand nach der ersten Note)
   const total = player.song.measures || measureOf(player.song, player.length - 1e-6) + 1;
@@ -897,10 +920,44 @@ function humanVel(n) {
   return Math.max(20, Math.min(124, Math.round(base + accent + (Math.random() - 0.5) * 10)));
 }
 const accompOn = () => cfg.accomp !== false && player.hands.length < 2;
+// Lautstärke der Begleitung in Prozent der Dynamik aus dem Lied
+const accVel = n => Math.max(1, Math.min(127, Math.round(humanVel(n) * (cfg.accompVol ?? 100) / 100)));
+const showVol = () => { $('accompVolVal').textContent = `${cfg.accompVol ?? 100} %`; $('chordVolVal').textContent = `${cfg.chordVol ?? 40}`; };
+$('accompVol').value = cfg.accompVol ?? 100;
+$('accompVol').oninput = e => { cfg = settings.set({ accompVol: +e.target.value }); showVol(); };
 $('accomp').checked = cfg.accomp !== false;
 $('followPace').checked = !!cfg.followPace;
 $('followPace').onchange = e => { cfg = settings.set({ followPace: e.target.checked }); learnPace = null; };
 $('accomp').onchange = e => { cfg = settings.set({ accomp: e.target.checked }); if (!e.target.checked) clearAccomp(); };
+
+// Akkorde: Akkordsymbole im Lied leise mitspielen (Lernen und Spielen), Lautstärke einstellbar
+const chordsOn = () => !!cfg.chords && player.mode !== 'listen' && !!player.song?.chords?.length;
+$('chords').checked = !!cfg.chords;
+$('chordVol').value = cfg.chordVol ?? 40;
+$('chords').onchange = e => { cfg = settings.set({ chords: e.target.checked }); if (!e.target.checked) { clearAccomp(); sound.allOff(); } syncChordBox(); };
+$('chordVol').oninput = e => { cfg = settings.set({ chordVol: +e.target.value }); showVol(); };
+showVol();
+function syncChordBox() {
+  const has = !!player.song?.chords?.length;
+  $('chords').disabled = !has; $('chordVol').disabled = !has || !cfg.chords;
+  $('chordInfo').textContent = has ? `${player.song.chords.length} Akkordwechsel im Lied` : 'Dieses Lied (diese Stufe) hat keine Akkordsymbole.';
+}
+function playChord(c, msPerBeat) {
+  const v = cfg.chordVol ?? 40;
+  c.pitches.forEach((p, i) => sound.play(p, c.dur * msPerBeat, Math.max(8, Math.round(v * (i ? 1 : 0.85) + (Math.random() - 0.5) * 4))));
+}
+// Akkorde, die von from bis vor to beginnen, im Rhythmus ab jetzt; withCurrent: auch den, der bei from schon klingt
+function scheduleChords(from, to, msPerBeat, withCurrent = false) {
+  if (!chordsOn()) return;
+  for (const c of player.song.chords) {
+    const starts = c.t >= from - 1e-6 && c.t < to - 1e-6;
+    const current = withCurrent && c.t < from - 1e-6 && c.t + c.dur > from + 1e-6;
+    if (!starts && !current) continue;
+    const delay = Math.max(0, (c.t - from) * msPerBeat);
+    const x = { play: () => { accompTimers = accompTimers.filter(y => y !== x); playChord(current ? { ...c, dur: c.t + c.dur - from } : c, msPerBeat); } };
+    if (delay <= 1) x.play(); else { x.id = setTimeout(x.play, delay); accompTimers.push(x); }
+  }
+}
 
 // Lernen: hat man einen Schritt geschafft, spielt der Computer die Töne der anderen Hand bis zum nächsten Schritt,
 // im eingestellten Tempo ab dem eigenen Anschlag
@@ -915,7 +972,7 @@ function scheduleAccomp(from, to, msPerBeat = player.msPerBeat(from)) {
   const notes = player.song.notes.filter(n => !player.hands.includes(n.hand) && n.t >= from - 1e-6 && n.t < to - 1e-6).sort((a, b) => a.t - b.t);
   for (const n of notes) {
     const delay = (n.t - from) * msPerBeat + (n.t > from ? (Math.random() - 0.5) * 16 : 0);
-    const x = { play: () => { accompTimers = accompTimers.filter(y => y !== x); sound.play(n.pitch, n.dur * msPerBeat + LEGATO_MS, humanVel(n)); } };
+    const x = { play: () => { accompTimers = accompTimers.filter(y => y !== x); sound.play(n.pitch, n.dur * msPerBeat + LEGATO_MS, accVel(n)); } };
     if (delay <= 1) x.play(); else { x.id = setTimeout(x.play, delay); accompTimers.push(x); }
   }
 }
@@ -942,11 +999,13 @@ function paceFor(from) {
 }
 player.addEventListener('step', e => {
   learnClock = null;
+  if (player.mode === 'learn' && chordsOn() && !accompOn()) { flushAccomp(); scheduleChords(e.detail.from, e.detail.to, paceFor(e.detail.from)); }
   if (player.mode !== 'learn' || !accompOn()) return;
   const ms = paceFor(e.detail.from);
   learnClock = { from: e.detail.from, to: e.detail.to, t0: performance.now(), msPerBeat: ms };
   flushAccomp();
   scheduleAccomp(e.detail.from, e.detail.to, ms);
+  scheduleChords(e.detail.from, e.detail.to, ms);
 });
 // Nach einem Sprung (z. B. zum Anfang): Töne der anderen Hand vor dem ersten eigenen Ton gleich vorspielen
 player.addEventListener('seeked', e => {
@@ -954,6 +1013,7 @@ player.addEventListener('seeked', e => {
   learnClock = null;
   learnPace = null;
   const { from, to } = e.detail;
+  if (player.mode === 'learn' && player.song) scheduleChords(to, to, player.msPerBeat(to), true);
   if (player.mode !== 'learn' || !accompOn() || !player.song || to - from < 1e-6) return;
   // nicht weiter als bis zum Anfang des Takts mit dem ersten eigenen Ton zurück
   const bpmM = player.song.beatsPerMeasure;
@@ -973,8 +1033,10 @@ player.addEventListener('change', () => {
   for (const n of player.song.notes) {
     if (n.t <= soundPos || n.t > pos) continue;
     const mine = player.hands.includes(n.hand);
-    if (player.mode === 'listen' ? mine : !mine && accompOn()) sound.play(n.pitch, n.dur * msPerBeat + LEGATO_MS, humanVel(n));
+    if (player.mode === 'listen' && mine) sound.play(n.pitch, n.dur * msPerBeat + LEGATO_MS, humanVel(n));
+    else if (player.mode !== 'listen' && !mine && accompOn()) sound.play(n.pitch, n.dur * msPerBeat + LEGATO_MS, accVel(n));
   }
+  if (chordsOn()) for (const c of player.song.chords) if (c.t > soundPos && c.t <= pos) playChord(c, msPerBeat);
   soundPos = pos;
 });
 

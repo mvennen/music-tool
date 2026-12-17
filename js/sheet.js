@@ -55,7 +55,7 @@ export class SheetView {
 
   // Nach jedem Rendern: Zuordnung Zeit/Tonhöhe -> Notenkopf und Cursor-Stopps neu aufbauen
   #index() {
-    this.byTime.clear(); this.colored = []; this.at = -1; this.stops = []; this.targets = [];
+    this.byTime.clear(); this.colored = []; this.at = -1; this.stops = []; this.targets = []; this.lastSig = null; this.sysTop = null;
     const sheet = this.osmd.GraphicSheet;
     for (const row of sheet?.MeasureList || []) for (const m of row) {
       if (!m) continue;
@@ -77,6 +77,8 @@ export class SheetView {
     c.reset(); this.at = 0;
     c.show();
     this.lastSig = null;
+    const r0 = c.cursorElement?.getBoundingClientRect(), b0 = this.el.getBoundingClientRect();
+    this.firstTop = r0?.height ? r0.top - b0.top + this.el.scrollTop : null; // erstes System: ganz nach oben scrollen
   }
 
   // Cursor auf die Position (in Vierteln) setzen und die zu spielenden Noten einfärben
@@ -118,12 +120,19 @@ export class SheetView {
 
   #notesOf(n) { return this.byTime.get(+n.t.toFixed(4) + '|' + n.pitch) || []; }
 
+  // Ganze Systeme zeigen: Das Blatt steht still, solange der Cursor im selben System bleibt. Wechselt er in ein
+  // anderes System (der Cursor ist so hoch wie das ganze System), gleitet dieses nach oben, mit etwas Luft für
+  // Akkordsymbole und Fingersätze darüber. Darunter bleibt das nächste System als Vorschau sichtbar.
   #scrollTo(el) {
     if (!el) return;
     const box = this.el.getBoundingClientRect(), r = el.getBoundingClientRect();
-    const top = r.top - box.top, bottom = r.bottom - box.top;
-    if (top < box.height * 0.1 || bottom > box.height * 0.85) {
-      this.el.scrollTo({ top: this.el.scrollTop + top - box.height * 0.2, behavior: 'smooth' });
-    }
+    if (!r.height) return;
+    const top = r.top - box.top + this.el.scrollTop; // Lage im Blatt, unabhängig vom Scrollen
+    const visible = r.top >= box.top && r.bottom <= box.bottom;
+    if (this.sysTop !== null && Math.abs(top - this.sysTop) < 4 && visible) return;
+    this.sysTop = top;
+    const first = this.firstTop != null && Math.abs(top - this.firstTop) < 4;
+    const air = Math.min(80, r.height * 0.4);
+    this.el.scrollTo({ top: first ? 0 : Math.max(0, top - air), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
 }
