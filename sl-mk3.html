@@ -34,8 +34,13 @@ main{max-width:1600px;margin:0 auto;padding:0 16px 40px}
 
 /* ---------- virtuelles SL ---------- */
 #boardWrap{overflow-x:auto;padding-bottom:6px}
-#board{--led:#222;min-width:1180px;background:linear-gradient(#1b1d24,#121318);border:1px solid #333849;border-radius:16px;padding:14px;color:#dfe3f3;display:grid;grid-template-columns:1fr 380px;gap:16px;user-select:none}
-.left{display:grid;grid-template-columns:54px repeat(8,1fr) 54px;gap:8px;align-items:center}
+#board{--led:#222;min-width:1560px;background:linear-gradient(#1b1d24,#121318);border:1px solid #333849;border-radius:16px;padding:14px;color:#dfe3f3;display:grid;grid-template-columns:1fr;gap:16px;user-select:none}
+.left{display:grid;grid-template-columns:62px repeat(8,1fr) 150px 470px;gap:8px 8px;align-items:center}
+.rsoft{display:grid;grid-template-columns:repeat(8,1fr) 44px;gap:6px 6px;align-items:center;margin-left:14px}
+.rlow{grid-column:11;grid-row:3/6;display:grid;grid-template-columns:1fr 112px;gap:10px;margin-left:14px;align-self:stretch}
+.trans{display:grid;grid-template-columns:1fr 1fr;gap:6px;align-content:center}
+.trans .btnv,.extra .btnv{height:28px}
+.extra{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;align-self:end}
 .side{display:flex;flex-direction:column;gap:6px}
 .ctl{position:relative;cursor:pointer;border-radius:6px;outline-offset:2px}
 .ctl.sel{outline:3px solid var(--acc)}
@@ -54,7 +59,7 @@ main{max-width:1600px;margin:0 auto;padding:0 16px 40px}
 .pad{height:62px;border-radius:6px;background:var(--led);border:1px solid #3a3f52;display:grid;place-items:end start;padding:3px 5px;font:600 10px "Red Hat Mono";color:#cfd5ee;text-shadow:0 0 3px #000}
 .pad .pv{position:absolute;inset:auto 0 0 0;height:calc(var(--p,0)/127*100%);background:#fff3;border-radius:0 0 6px 6px;pointer-events:none}
 .right{display:flex;flex-direction:column;gap:10px}
-.center{height:132px;margin-top:0;border-top:0;border-bottom:0;border-left:6px solid var(--c0,#333);position:relative}
+.center{height:132px;border-top:0;border-bottom:0;border-left:6px solid var(--c0,#333);position:relative}
 .center .cbars{position:absolute;right:4px;top:4px;bottom:4px;width:6px;display:flex;flex-direction:column;gap:4px}
 .center .cbars span{flex:1;border-radius:2px}
 .center .note{position:absolute;inset:0;background:#000d;display:grid;place-content:center;text-align:center;color:#fff;font-size:14px;padding:6px}
@@ -64,7 +69,7 @@ main{max-width:1600px;margin:0 auto;padding:0 16px 40px}
 .fader::before{content:"";width:4px;background:#2c3040;border-radius:2px;height:100%}
 .fader b{position:absolute;left:0;right:0;height:14px;border-radius:3px;background:#c9ccd6;bottom:calc(var(--v,0)/127*104px)}
 .fader i{position:absolute;bottom:-17px;left:-6px;right:-6px;text-align:center;font:600 11px "Red Hat Mono";font-style:normal;color:#9aa6d6}
-.fbtns{display:grid;grid-template-columns:repeat(8,1fr);gap:6px;margin-top:14px}
+.faders .fled{margin-bottom:6px}
 .cluster{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
 .cluster .btnv{height:30px}
 .low{grid-column:1/-1;display:grid;grid-template-columns:110px 1fr;gap:12px;align-items:stretch}
@@ -128,8 +133,7 @@ main{max-width:1600px;margin:0 auto;padding:0 16px 40px}
 
   <div id="boardWrap"><div id="board">
     <div class="left" id="left"></div>
-    <div class="right" id="right"></div>
-    <div class="low">
+        <div class="low">
       <div class="wheels">
         <div class="wheel ctl" data-id="pitch"><i>Pitch</i><b></b></div>
         <div class="wheel ctl" data-id="mod"><i>Mod</i><b></b></div>
@@ -138,7 +142,7 @@ main{max-width:1600px;margin:0 auto;padding:0 16px 40px}
     </div>
     <div class="pedals" id="pedals"></div>
   </div></div>
-  <p class="hint">Klick auf ein Element wählt es aus (rechts unten im Feld „Ausgewählt“). Gelb umrandet = gerade am Keyboard bedient. Bildschirmfarben der Palette sind genähert.</p>
+  <p class="hint">Klick auf ein Element wählt es aus (rechts unten im Feld „Ausgewählt“). Gelb umrandet = gerade am Keyboard bedient. Bildschirmfarben der Palette sind genähert. Die Lage von Shift, Duplicate, Clear und Track ◀▶ ist geschätzt.</p>
 
   <div class="grid">
     <section class="card" id="insp">
@@ -329,6 +333,8 @@ function wire() {
   const cur = $('outSel').value;
   $('outSel').innerHTML = outs.map(o => `<option value="${o.id}">${esc(o.name)}</option>`).join('');
   if (outs.some(o => o.id === cur)) $('outSel').value = cur; else if (out) $('outSel').value = out.id;
+  // Beim ersten Verbinden alle Bedien-LEDs ausschalten, damit Gerät und Grafik denselben Stand haben
+  if (changed && out && !S.synced) { S.synced = true; for (const e of Object.values(EL)) if (e.led != null) send([...HDR, 0x03, e.led, 1, 0, 0, 0, 0xF7], out, 'LED aus (Abgleich)'); }
   if (changed && out) resend('InControl-Port neu');
 }
 
@@ -478,33 +484,33 @@ function ctl(id, cls, label = '') {
   return `<div class="ctl ${cls}" data-id="${id}" title="${esc(e.name)}${e.cc != null ? ' · CC ' + e.cc : ''}${e.note != null ? ' · Note ' + e.note : ''}${e.led != null ? ' · LED ' + e.led : ''}">${label}</div>`;
 }
 function build() {
-  let L = '<div></div>';
-  for (let i = 0; i < 8; i++) L += ctl('knob' + i, 'knob', '<i></i>');
-  L += '<div></div>';
-  L += `<div class="side">${ctl('screenUp', 'btnv', '▲')}${ctl('screenDown', 'btnv', '▼')}</div>`;
-  for (let i = 0; i < 8; i++) L += `<div class="screen ctl" data-id="scr${i}"></div>`;
-  L += '<div></div><div></div>';
-  for (let i = 0; i < 8; i++) L += ctl('soft' + i, 'btnv', i + 1);
-  L += `<div class="side" style="grid-row:span 2">${ctl('rightUp', 'btnv', '▲')}${ctl('rightDown', 'btnv', '▼')}</div><div></div>`;
-  for (let i = 8; i < 16; i++) L += ctl('soft' + i, 'btnv', i + 1);
-  L += `<div class="side" style="grid-row:span 2;justify-content:center">${ctl('padsUp', 'btnv', 'Pads ▲')}${ctl('padsDown', 'btnv', 'Pads ▼')}</div>`;
-  for (let i = 0; i < 8; i++) L += ctl('pad' + i, 'pad', '<span class="pv"></span>' + (i + 1));
-  L += `<div class="side">${ctl('sceneTop', 'btnv', '▶')}</div>`;
-  for (let i = 8; i < 16; i++) L += ctl('pad' + i, 'pad', '<span class="pv"></span>' + (i + 1));
-  L += `<div class="side">${ctl('sceneBottom', 'btnv', '▶')}</div>`;
-  $('left').innerHTML = L;
-
-  let R = `<div class="screen center ctl" data-id="center"></div><div class="faders">`;
-  for (let i = 0; i < 8; i++) R += `<div class="fled" data-led="${54 + i}"></div>`;
-  for (let i = 0; i < 8; i++) R += ctl('fader' + i, 'fader', '<b></b><i></i>');
-  R += '</div><div class="fbtns">';
+  // Anordnung wie am Gerät (nach marians Foto): links Displays/Soft 1-8/Pads, rechts Soft 9-24 und Fader
+  const at = (c, r, html, span = '') => `<div style="grid-column:${c};grid-row:${r}${span}">${html}</div>`;
+  let L = '';
+  for (let i = 0; i < 8; i++) L += at(i + 2, 1, ctl('knob' + i, 'knob', '<i></i>'));
+  L += at(10, 1, `<div class="extra">${['shift', 'duplicate', 'clear', 'trackLeft', 'trackRight'].map(id => ctl(id, 'btnv', EL[id].name)).join('')}</div>`);
+  L += at(1, 2, `<div class="side">${ctl('screenUp', 'btnv', '▲')}${ctl('screenDown', 'btnv', '▼')}</div>`);
+  for (let i = 0; i < 8; i++) L += `<div class="screen ctl" data-id="scr${i}" style="grid-column:${i + 2};grid-row:2"></div>`;
+  L += `<div class="screen center ctl" data-id="center" style="grid-column:10;grid-row:2"></div>`;
+  let R = '';
+  for (let i = 8; i < 16; i++) R += ctl('soft' + i, 'btnv', i + 1);
+  R += `<div class="side" style="grid-row:span 2">${ctl('rightUp', 'btnv', '▲')}${ctl('rightDown', 'btnv', '▼')}</div>`;
   for (let i = 16; i < 24; i++) R += ctl('soft' + i, 'btnv', i + 1);
-  R += '</div><div class="cluster">';
-  R += ['shift', 'grid', 'options', 'duplicate', 'clear', 'record'].map(id => ctl(id, 'btnv', EL[id].name)).join('');
-  R += ['trackLeft', 'trackRight', 'rewind', 'forward', 'stop', 'play'].map(id => ctl(id, 'btnv', EL[id].name)).join('');
-  R += ctl('loop', 'btnv', 'Loop');
-  R += '</div>';
-  $('right').innerHTML = R;
+  L += at(11, 2, `<div class="rsoft">${R}</div>`);
+  L += at(1, 3, ctl('grid', 'btnv', 'Grid'));
+  for (let i = 0; i < 8; i++) L += at(i + 2, 3, ctl('soft' + i, 'btnv', i + 1));
+  L += at(10, 3, ctl('options', 'btnv', 'Options'));
+  L += at(1, 4, `<div class="side" style="justify-content:center">${ctl('padsUp', 'btnv', 'Pads ▲')}${ctl('padsDown', 'btnv', 'Pads ▼')}</div>`, ';grid-row:4/6;align-self:center');
+  for (let i = 0; i < 8; i++) L += at(i + 2, 4, ctl('pad' + i, 'pad', '<span class="pv"></span>' + (i + 1)));
+  L += at(10, 4, ctl('sceneTop', 'btnv', '▶'), ';width:56px');
+  for (let i = 8; i < 16; i++) L += at(i - 6, 5, ctl('pad' + i, 'pad', '<span class="pv"></span>' + (i + 1)));
+  L += at(10, 5, ctl('sceneBottom', 'btnv', '▶'), ';width:56px');
+  let F = '<div class="faders">';
+  for (let i = 0; i < 8; i++) F += `<div class="fled" data-led="${54 + i}"></div>`;
+  for (let i = 0; i < 8; i++) F += ctl('fader' + i, 'fader', '<b></b><i></i>');
+  F += '</div><div class="trans">' + ['rewind', 'forward', 'stop', 'play', 'loop', 'record'].map(id => ctl(id, 'btnv', EL[id].name)).join('') + '</div>';
+  L += `<div class="rlow">${F}</div>`;
+  $('left').innerHTML = L;
 
   // 61 Tasten ab C
   const kb = $('kb'); const black = [1, 3, 6, 8, 10]; let whites = 0; const W = 36;
