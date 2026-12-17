@@ -75,6 +75,10 @@ python3 -m http.server 8000
 ```
 und in Chrome `http://localhost:8000` öffnen.
 
+## SL MK3 Testseite
+
+`sl-mk3.html` (im Menü „SL MK3 Testseite“) zeigt das SL MkIII 61 mit allen Bedienelementen, zeigt eingehende MIDI-Daten live an und kann alles ansteuern: LED-Farben (Palette per Note/CC oder RGB per SysEx), Tasten-LEDs, Displays, Hinweistexte, rohe Nachrichten, dazu ein MIDI-Protokoll und ein LED-Nummern-Scanner. Nur zum Ausprobieren, unabhängig vom Spieler.
+
 ## FM-1-Synth
 
 Unter `fm1/` läuft die Klang-Engine des M-VAVE FM-1 plus ein Supersaw-/8-Bit-Synth, voll gemappt auf das SL MkIII. Details in [fm1/README.md](fm1/README.md).
