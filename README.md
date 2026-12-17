@@ -15,6 +15,7 @@
 - **Pads am SL:** Die 16 Pads sind Speicherplätze für Sprungmarken (keine Töne). Länger als 3 Sekunden halten speichert den aktuellen Takt auf dem Pad, kurz drücken springt hin. Belegte Pads leuchten, das Pad des aktuellen Abschnitts hell. Mit den Pfeiltasten links neben den Pads wechselst du zwischen 8 Bänken (128 Plätze). Die Pads werden mit dem Lied gespeichert.
 - **Versionen:** Lädst du ein Lied mit gleichem Titel, aber anderem Inhalt, wird es eine neue Version. Unter „Details und Versionen“ wählst du die aktive oder löschst alte. Marken, Buch und Erfolge gehören zum Lied und bleiben.
 - **Liederbuch sichern:** „Liederbuch herunterladen“ speichert alle Lieder mit Versionen, Marken, Bücher mit Covern und Erfolge in einer ZIP-Datei (`liederbuch-Datum.zip`: `liederbuch.json` mit Büchern, Marken, Erfolgen und je Liedversion ein Liedpaket `.mxl`). Ältere `.json.gz`-Dateien lassen sich weiter einlesen. „Liederbuch einlesen“ führt so eine Datei mit dem Vorhandenen zusammen, z. B. auf einem anderen Rechner.
+- **Buchpaket:** Ein ganzes Notenbuch als eine Datei `.mxlbook` (ZIP mit Cover, Buchangaben, alle Lieder mit ihren Stufen, siehe unten). „Lied öffnen“ oder „Liederbuch einlesen“ erkennt es, legt das Buch an und speichert alle Lieder darin, in der Reihenfolge des Buchs mit Seitenzahl. „Buch bearbeiten“ › „Buch herunterladen“ packt ein Buch wieder als Buchpaket.
 - **Bücher:** In „Meine Lieder“ wählst du neben jedem Lied ein Buch aus oder legst dort gleich ein neues an. Jedes Buch hat Name, Infos (z. B. Autor, Verlag, Notizen) und optional ein Cover-Bild. Die Liste ist nach Büchern gruppiert, „Details“ zeigt pro Lied Takte, Länge, Noten, Stufen, wie oft gespielt, beste Trefferquote, Übungszeit und Marken.
 - **iPad/iPhone:** „iPad koppeln“ zeigt einen QR-Code. Mit der Kamera scannen, dann erscheint dasselbe Notenblatt auf dem iPad oder iPhone und läuft live mit (Stufe, Tonart, Position). Tippen auf eine Note dort springt am Laptop hin. Die Verbindung vermittelt der kostenlose PeerJS-Dienst, die Noten laufen direkt zwischen den Geräten (WebRTC).
 - **Fingersätze:** werden für das ganze Lied optimiert (Daumen-Untersatz, Übersetzen, Spreizungen, schwarze Tasten). Fingersätze aus der Lied-Datei haben Vorrang.
@@ -45,6 +46,21 @@ cover.jpg, bilder/…            optional: Cover, Fotos der Vorlage
 ```
 
 `python3 tools/liedpaket.py --mxl lied.json lied.mxl [vorschau.png] [bilder…]` wandelt ein JSON-Lied in ein Paket.
+
+## Buchpaket (.mxlbook, Version 1)
+
+Ein Notenbuch zum Weitergeben: Buchangaben, Cover und je Lied ein Liedpaket. Die Datei ist ein ZIP mit der Endung `.mxlbook`; `.zip` wird ebenso gelesen.
+
+```
+buch.json      {"format": "musiktool-buch", "version": 1, "title": "…",
+                "subtitle", "author", "publisher", "number", "year", "ismn", "language", "info" (alle optional),
+                "cover": "cover.jpg",
+                "songs": [{"file": "lieder/01-….mxl", "title": "…", "page": 4}, …]}
+cover.jpg      Titelbild (jpg, png oder webp)
+lieder/*.mxl   Liedpakete (siehe oben), Reihenfolge wie in "songs"
+```
+
+Im `musiktool.json` eines Lieds sind zusätzlich erlaubt: `info` (Text zum Stück), `lyrics` (weitere Strophen), `page`, `book`, `origin`, `lyricist`. Die erste Strophe steht als `<lyric>` direkt in der MusicXML.
 
 ## Liedformat (JSON, Version 2)
 

@@ -31,7 +31,7 @@
     <div class="menu">
       <button id="menuBtn" class="icon" aria-label="Menü" aria-expanded="false" aria-controls="menu"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
       <div id="menu" hidden>
-        <label class="btn">Lied öffnen …<input id="file" type="file" accept=".mxl,.json,.musicxml,.xml" hidden></label>
+        <label class="btn">Lied öffnen …<input id="file" type="file" accept=".mxl,.mxlbook,.json,.musicxml,.xml,.zip" hidden></label>
         <button id="demo">Beispiel laden</button>
         <button id="progressBtn">Erfolge</button>
         <button id="linkBtn" title="Noten parallel auf iPad oder iPhone anzeigen">iPad koppeln</button>
@@ -114,8 +114,8 @@
   <h2>Meine Lieder</h2>
   <p class="mute">Jedes Lied, das du mit „Lied öffnen“ lädst, bleibt hier in diesem Browser gespeichert. Lädst du ein Lied mit gleichem Titel neu, wird es eine neue Version; unter „Details und Versionen“ wählst du die aktive. Mit der Auswahl neben einem Lied legst du es in ein Buch.</p>
   <ul id="songList" class="list"></ul>
-  <div class="row"><label class="btn">Lied öffnen<input id="file2" type="file" accept=".mxl,.json,.musicxml,.xml" hidden></label><button id="newBook">Neues Buch</button><button data-close class="pri">Schließen</button></div>
-  <div class="row"><button id="libExport" title="Alle Lieder als Liedpakete (.mxl) mit Versionen, dazu Marken, Bücher mit Covern und Erfolge, in einer ZIP-Datei">Liederbuch herunterladen</button><label class="btn" title="Eine heruntergeladene Liederbuch-Datei einlesen; vorhandene Lieder bleiben erhalten">Liederbuch einlesen<input id="libImport" type="file" accept=".zip,.gz,.json,.mxl,application/zip,application/gzip,application/json" hidden></label><span id="libMsg" class="mute"></span></div>
+  <div class="row"><label class="btn">Lied öffnen<input id="file2" type="file" accept=".mxl,.mxlbook,.json,.musicxml,.xml,.zip" hidden></label><button id="newBook">Neues Buch</button><button data-close class="pri">Schließen</button></div>
+  <div class="row"><button id="libExport" title="Alle Lieder als Liedpakete (.mxl) mit Versionen, dazu Marken, Bücher mit Covern und Erfolge, in einer ZIP-Datei">Liederbuch herunterladen</button><label class="btn" title="Eine heruntergeladene Liederbuch-Datei oder ein Buchpaket einlesen; vorhandene Lieder bleiben erhalten">Liederbuch einlesen<input id="libImport" type="file" accept=".zip,.mxlbook,.gz,.json,.mxl,application/zip,application/gzip,application/json" hidden></label><span id="libMsg" class="mute"></span></div>
 </dialog>
 <dialog id="bookDlg">
   <h2 id="bookDlgTitle">Buch</h2>
@@ -123,7 +123,7 @@
   <label>Infos <textarea id="bookInfo" rows="4" placeholder="Autor, Verlag, Schwierigkeit, Notizen …"></textarea></label>
   <div class="coverbox"><div id="coverPrev"></div><div class="row"><label class="btn">Cover wählen<input id="coverFile" type="file" accept="image/*" hidden></label><button id="coverDel">Cover entfernen</button></div></div>
   <p id="bookMsg" class="mute"></p>
-  <div class="row"><button id="bookDel">Buch löschen</button><button data-close>Abbrechen</button><button id="bookSave" class="pri">Speichern</button></div>
+  <div class="row"><button id="bookDl" title="Cover, Buchangaben und alle Lieder des Buchs mit ihren Stufen als Buchpaket (.mxlbook)">Buch herunterladen</button><button id="bookDel">Buch löschen</button><button data-close>Abbrechen</button><button id="bookSave" class="pri">Speichern</button></div>
 </dialog>
 <dialog id="linkDlg">
   <h2>Noten auf iPad oder iPhone</h2>
