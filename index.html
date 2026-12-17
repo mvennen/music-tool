@@ -62,11 +62,12 @@
     <label class="field" title="Ton beim Anhören und für die Hand, die du gerade nicht spielst">Ton für Begleitung und Anhören <select id="soundSel"></select></label>
     <label class="check" title="Übst du nur Melodie oder nur Bass, spielt der Computer die andere Hand mit, beim Lernen im Takt mit deinen Anschlägen">
       <input type="checkbox" id="accomp"> Andere Hand mitspielen</label>
+    <label class="field">Lautstärke der Begleitung <b id="accompVolVal">100 %</b><input id="accompVol" type="range" min="20" max="150" step="10" value="100" title="100 % = Dynamik aus dem Lied"></label>
     <label class="check" title="Aus: Begleitung spielt im eingestellten Tempo wie beim Anhören. An: passt sich beim Lernen deinem Spieltempo an (höchstens 2,5× langsamer)">
       <input type="checkbox" id="followPace"> Begleitung folgt meinem Tempo (Lernen)</label>
     <label class="check" title="Spielt die Akkordsymbole aus dem Lied leise mit, beim Lernen ab deinem Anschlag, beim Spielen im Tempo">
       <input type="checkbox" id="chords"> Akkorde leise mitspielen</label>
-    <label class="field">Lautstärke der Akkorde <input id="chordVol" type="range" min="10" max="90" step="5" value="40"></label>
+    <label class="field">Lautstärke der Akkorde <b id="chordVolVal">40</b><input id="chordVol" type="range" min="10" max="90" step="5" value="40" title="Anschlagstärke 10 (sehr leise) bis 90"></label>
     <p id="chordInfo" class="mute small"></p>
     <hr>
     <p class="mute small">Stufe, Tonart, Lage und Zieltempo gelten nur für dieses Lied; Ton, Begleitung und Akkorde für alle.</p>

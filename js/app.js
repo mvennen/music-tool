@@ -920,6 +920,11 @@ function humanVel(n) {
   return Math.max(20, Math.min(124, Math.round(base + accent + (Math.random() - 0.5) * 10)));
 }
 const accompOn = () => cfg.accomp !== false && player.hands.length < 2;
+// Lautstärke der Begleitung in Prozent der Dynamik aus dem Lied
+const accVel = n => Math.max(1, Math.min(127, Math.round(humanVel(n) * (cfg.accompVol ?? 100) / 100)));
+const showVol = () => { $('accompVolVal').textContent = `${cfg.accompVol ?? 100} %`; $('chordVolVal').textContent = `${cfg.chordVol ?? 40}`; };
+$('accompVol').value = cfg.accompVol ?? 100;
+$('accompVol').oninput = e => { cfg = settings.set({ accompVol: +e.target.value }); showVol(); };
 $('accomp').checked = cfg.accomp !== false;
 $('followPace').checked = !!cfg.followPace;
 $('followPace').onchange = e => { cfg = settings.set({ followPace: e.target.checked }); learnPace = null; };
@@ -930,7 +935,8 @@ const chordsOn = () => !!cfg.chords && player.mode !== 'listen' && !!player.song
 $('chords').checked = !!cfg.chords;
 $('chordVol').value = cfg.chordVol ?? 40;
 $('chords').onchange = e => { cfg = settings.set({ chords: e.target.checked }); if (!e.target.checked) { clearAccomp(); sound.allOff(); } syncChordBox(); };
-$('chordVol').oninput = e => { cfg = settings.set({ chordVol: +e.target.value }); };
+$('chordVol').oninput = e => { cfg = settings.set({ chordVol: +e.target.value }); showVol(); };
+showVol();
 function syncChordBox() {
   const has = !!player.song?.chords?.length;
   $('chords').disabled = !has; $('chordVol').disabled = !has || !cfg.chords;
@@ -966,7 +972,7 @@ function scheduleAccomp(from, to, msPerBeat = player.msPerBeat(from)) {
   const notes = player.song.notes.filter(n => !player.hands.includes(n.hand) && n.t >= from - 1e-6 && n.t < to - 1e-6).sort((a, b) => a.t - b.t);
   for (const n of notes) {
     const delay = (n.t - from) * msPerBeat + (n.t > from ? (Math.random() - 0.5) * 16 : 0);
-    const x = { play: () => { accompTimers = accompTimers.filter(y => y !== x); sound.play(n.pitch, n.dur * msPerBeat + LEGATO_MS, humanVel(n)); } };
+    const x = { play: () => { accompTimers = accompTimers.filter(y => y !== x); sound.play(n.pitch, n.dur * msPerBeat + LEGATO_MS, accVel(n)); } };
     if (delay <= 1) x.play(); else { x.id = setTimeout(x.play, delay); accompTimers.push(x); }
   }
 }
@@ -1027,7 +1033,8 @@ player.addEventListener('change', () => {
   for (const n of player.song.notes) {
     if (n.t <= soundPos || n.t > pos) continue;
     const mine = player.hands.includes(n.hand);
-    if (player.mode === 'listen' ? mine : !mine && accompOn()) sound.play(n.pitch, n.dur * msPerBeat + LEGATO_MS, humanVel(n));
+    if (player.mode === 'listen' && mine) sound.play(n.pitch, n.dur * msPerBeat + LEGATO_MS, humanVel(n));
+    else if (player.mode !== 'listen' && !mine && accompOn()) sound.play(n.pitch, n.dur * msPerBeat + LEGATO_MS, accVel(n));
   }
   if (chordsOn()) for (const c of player.song.chords) if (c.t > soundPos && c.t <= pos) playChord(c, msPerBeat);
   soundPos = pos;
