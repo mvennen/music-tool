@@ -1,0 +1,859 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SL MK3 Testseite</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700;800&family=Red+Hat+Text:wght@400;600&family=Red+Hat+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f5fb,#0b1433);--panel:light-dark(#fff,#131f4a);--ink:light-dark(#0b1433,#eef1ff);--mute:light-dark(#55608a,#9aa6d6);--line:light-dark(#d9ddef,#26346b);--acc:#4fc1c6;--ok:#2fae6b;--bad:#e8452c;--warn:#e0a400;--hit:#f7e463}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Red Hat Text",system-ui,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;padding:12px 16px;max-width:1600px;margin:0 auto}
+h1{font:800 28px/1.05 "Red Hat Display",sans-serif;margin:0}
+h2{font:700 18px/1.2 "Red Hat Display",sans-serif;margin:0 0 8px}
+h3{font:600 15px "Red Hat Text";margin:12px 0 6px}
+p{margin:0 0 8px}.mute{color:var(--mute)}
+code,.mono{font-family:"Red Hat Mono",ui-monospace,monospace;font-size:13px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,.btn{font:600 14px "Red Hat Text";min-height:36px;padding:6px 12px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
+button.pri{background:var(--acc);border-color:var(--acc);color:#0b1433}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+input,select,textarea{font:14px "Red Hat Text";padding:5px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+input[type=number]{width:72px}input[type=color]{padding:0;width:44px;height:32px}
+textarea{font-family:"Red Hat Mono",monospace;width:100%;min-height:56px}
+label{display:inline-flex;gap:6px;align-items:center}
+.pill{padding:3px 10px;border-radius:999px;border:1px solid var(--line);font-size:13px;background:var(--panel)}
+.pill.ok{border-color:var(--ok);color:var(--ok)}.pill.bad{border-color:var(--bad);color:var(--bad)}
+main{max-width:1600px;margin:0 auto;padding:0 16px 40px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:14px;margin-top:14px}
+.hint{font-size:13px;color:var(--mute)}
+
+/* ---------- virtuelles SL ---------- */
+#boardWrap{overflow-x:auto;padding-bottom:6px}
+#board{--led:#222;min-width:1180px;background:linear-gradient(#1b1d24,#121318);border:1px solid #333849;border-radius:16px;padding:14px;color:#dfe3f3;display:grid;grid-template-columns:1fr 380px;gap:16px;user-select:none}
+.left{display:grid;grid-template-columns:54px repeat(8,1fr) 54px;gap:8px;align-items:center}
+.side{display:flex;flex-direction:column;gap:6px}
+.ctl{position:relative;cursor:pointer;border-radius:6px;outline-offset:2px}
+.ctl.sel{outline:3px solid var(--acc)}
+.ctl.hit{box-shadow:0 0 0 3px var(--hit),0 0 14px var(--hit)}
+.knob{justify-self:center;width:52px;height:52px;border-radius:50%;background:conic-gradient(from 225deg,var(--acc) calc(var(--v,0)*2.7deg),#2c3040 0 270deg,transparent 0);display:grid;place-items:center}
+.knob::after{content:"";width:40px;height:40px;border-radius:50%;background:radial-gradient(#3a3d48,#15171d);border:1px solid #444}
+.knob i{position:absolute;bottom:-18px;left:0;right:0;text-align:center;font:600 11px "Red Hat Mono";font-style:normal;color:#9aa6d6}
+.screen{background:#07080b;border-radius:6px;border-top:5px solid var(--c0,#333);border-bottom:5px solid var(--c2,#333);height:132px;padding:4px 6px;font:600 12px/1.25 "Red Hat Mono",monospace;overflow:hidden;display:flex;flex-direction:column;cursor:pointer;margin-top:14px}
+.screen .t{white-space:pre;overflow:hidden;min-height:15px}
+.screen .bar{height:4px;background:#333;margin:5px 0;border-radius:2px;position:relative}
+.screen .bar::after{content:"";position:absolute;inset:0;width:calc(var(--v,0)/127*100%);background:var(--c1,#888);border-radius:2px}
+.screen .box{flex:1;border:1px solid var(--bc,#333);border-radius:3px;padding:0 3px;margin:1px 0}
+.screen .box.on{background:var(--bc);color:#000}
+.screen.sel{outline:3px solid var(--acc)}
+.btnv{height:22px;border-radius:4px;background:var(--led);border:1px solid #3a3f52;font:600 11px "Red Hat Text";color:#cfd5ee;display:grid;place-items:center;text-shadow:0 0 3px #000}
+.pad{height:62px;border-radius:6px;background:var(--led);border:1px solid #3a3f52;display:grid;place-items:end start;padding:3px 5px;font:600 10px "Red Hat Mono";color:#cfd5ee;text-shadow:0 0 3px #000}
+.pad .pv{position:absolute;inset:auto 0 0 0;height:calc(var(--p,0)/127*100%);background:#fff3;border-radius:0 0 6px 6px;pointer-events:none}
+.right{display:flex;flex-direction:column;gap:10px}
+.center{height:132px;margin-top:0;border-top:0;border-bottom:0;border-left:6px solid var(--c0,#333);position:relative}
+.center .cbars{position:absolute;right:4px;top:4px;bottom:4px;width:6px;display:flex;flex-direction:column;gap:4px}
+.center .cbars span{flex:1;border-radius:2px}
+.center .note{position:absolute;inset:0;background:#000d;display:grid;place-content:center;text-align:center;color:#fff;font-size:14px;padding:6px}
+.faders{display:grid;grid-template-columns:repeat(8,1fr);gap:6px;justify-items:center}
+.fled{width:24px;height:7px;border-radius:3px;background:var(--led)}
+.fader{width:30px;height:118px;display:flex;justify-content:center}
+.fader::before{content:"";width:4px;background:#2c3040;border-radius:2px;height:100%}
+.fader b{position:absolute;left:0;right:0;height:14px;border-radius:3px;background:#c9ccd6;bottom:calc(var(--v,0)/127*104px)}
+.fader i{position:absolute;bottom:-17px;left:-6px;right:-6px;text-align:center;font:600 11px "Red Hat Mono";font-style:normal;color:#9aa6d6}
+.fbtns{display:grid;grid-template-columns:repeat(8,1fr);gap:6px;margin-top:14px}
+.cluster{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+.cluster .btnv{height:30px}
+.low{grid-column:1/-1;display:grid;grid-template-columns:110px 1fr;gap:12px;align-items:stretch}
+.wheels{display:flex;gap:10px;justify-content:center}
+.wheel{width:36px;border-radius:8px;background:#0c0d12;border:1px solid #3a3f52;position:relative;overflow:hidden}
+.wheel b{position:absolute;left:3px;right:3px;height:16px;border-radius:4px;background:#c9ccd6;top:calc((1 - var(--w,0)) * (100% - 16px))}
+.wheel i{position:absolute;top:2px;left:0;right:0;text-align:center;font:600 9px "Red Hat Text";font-style:normal;color:#9aa6d6;z-index:1}
+#kb{position:relative;height:150px;display:flex}
+.wk{flex:1;background:#f2f3f8;border:1px solid #777;border-radius:0 0 5px 5px;margin:0 1px;position:relative;cursor:pointer}
+.bk{position:absolute;top:0;height:60%;background:#14161e;border:1px solid #000;border-radius:0 0 4px 4px;z-index:2;cursor:pointer}
+.wk.down{background:#9fe6e8}.bk.down{background:#2a9aa0}
+.kl{position:absolute;top:3px;left:15%;right:15%;height:7px;border-radius:3px;background:var(--kc,transparent);box-shadow:0 0 6px var(--kc,transparent)}
+.bk .kl{top:4px;left:12%;right:12%}
+.wk span{position:absolute;bottom:4px;left:0;right:0;text-align:center;font-size:10px;color:#55608a}
+.wk.sel,.bk.sel{outline:3px solid var(--acc);outline-offset:-3px}
+.pedals{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:16px;align-items:center;font-size:13px;color:#cfd5ee}
+.ped{display:flex;align-items:center;gap:8px}
+.meter{width:110px;height:10px;border-radius:5px;background:#2c3040;position:relative;overflow:hidden}
+.meter::after{content:"";position:absolute;inset:0;width:calc(var(--v,0)/127*100%);background:var(--acc)}
+.dot{width:16px;height:16px;border-radius:50%;background:#2c3040;border:2px solid #9aa6d6}.dot.on{background:var(--warn)}
+
+/* ---------- Werkzeuge ---------- */
+#insp dl{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:0 0 10px}
+#insp dt{color:var(--mute)}#insp dd{margin:0}
+#pal{display:grid;grid-template-columns:repeat(16,1fr);gap:2px;margin:6px 0}
+#pal button{min-height:0;height:20px;padding:0;border-radius:3px;border:1px solid #0004}
+#pal button.on{outline:2px solid var(--ink);outline-offset:1px}
+.swatch{display:inline-block;width:22px;height:22px;border-radius:4px;border:1px solid var(--line);vertical-align:middle}
+#log{height:340px;overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+#log div{display:grid;grid-template-columns:86px 18px 150px 1fr;gap:8px;padding:1px 8px;font:12px/1.5 "Red Hat Mono",monospace;border-bottom:1px solid var(--line)}
+#log .o{color:#d08b20}#log .i{color:var(--ok)}
+#log .d{color:var(--mute);font-family:"Red Hat Text";font-size:12px}
+.cols{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.cols input[type=text]{width:100%}
+.warnbox{border:1px solid var(--warn);border-radius:8px;padding:8px 12px;margin:10px 0}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>SL MK3 Testseite</h1>
+    <p class="mute">Alle Bedienelemente des Novation SL MkIII 61 lesen und ansteuern. Nur zum Ausprobieren, nichts hier ändert den Spieler.</p>
+  </div>
+  <div class="row">
+    <span id="state" class="pill">nicht verbunden</span>
+    <button id="connect" class="pri">Mit MIDI verbinden</button>
+    <button id="resend" title="Lichtführung an, Display-Layout, alle gesetzten LEDs und Texte erneut senden (z. B. nach dem Standby)">Neu einrichten</button>
+    <button id="allOff">Alles aus</button>
+    <a class="btn" href="./">Zum Spieler</a>
+  </div>
+</header>
+
+<main>
+  <p id="ports" class="hint"></p>
+  <div class="row hint">
+    <label><input type="checkbox" id="autoResync" checked> Nach 20 s Pause oder beim Zurückkehren ins Fenster neu einrichten (Standby)</label>
+    <label><input type="checkbox" id="btnEcho"> Gedrückter Knopf/Pad leuchtet in Pinselfarbe</label>
+    <label><input type="checkbox" id="lockSel"> Auswahl festhalten</label>
+  </div>
+  <div id="noSysex" class="warnbox" hidden>Chrome hat SysEx nicht erlaubt. Ohne SysEx gehen keine Displays, keine RGB-Farben und keine Tasten-LEDs. Im Schloss-Symbol neben der Adresse „MIDI-Geräte steuern“ erlauben und die Seite neu laden.</div>
+
+  <div id="boardWrap"><div id="board">
+    <div class="left" id="left"></div>
+    <div class="right" id="right"></div>
+    <div class="low">
+      <div class="wheels">
+        <div class="wheel ctl" data-id="pitch"><i>Pitch</i><b></b></div>
+        <div class="wheel ctl" data-id="mod"><i>Mod</i><b></b></div>
+      </div>
+      <div id="kb"></div>
+    </div>
+    <div class="pedals" id="pedals"></div>
+  </div></div>
+  <p class="hint">Klick auf ein Element wählt es aus (rechts unten im Feld „Ausgewählt“). Gelb umrandet = gerade am Keyboard bedient. Bildschirmfarben der Palette sind genähert.</p>
+
+  <div class="grid">
+    <section class="card" id="insp">
+      <h2>Ausgewählt</h2>
+      <div id="inspBody"><p class="mute">Noch nichts ausgewählt. Ein Element oben anklicken oder am Keyboard bedienen.</p></div>
+    </section>
+
+    <section class="card">
+      <h2>Farbe (Pinsel)</h2>
+      <p class="hint">Für LEDs gibt es zwei Wege: Palettenfarbe per Note/CC (Kanal 16 fest, 2 blinken, 3 pulsieren) oder freie RGB-Farbe per SysEx. Tasten-LEDs können nur Palette.</p>
+      <div id="pal" role="listbox" aria-label="Farbpalette"></div>
+      <div class="row">
+        <span>Palette <b id="palIdx">45</b></span><span id="palSw" class="swatch"></span>
+        <label>Modus <select id="mode"><option value="0">fest (Kanal 16)</option><option value="1">blinken (Kanal 2)</option><option value="2">pulsieren (Kanal 3)</option></select></label>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label>RGB <input type="color" id="rgb" value="#00ff80"></label>
+        <span id="rgbTxt" class="mono"></span>
+        <label><input type="checkbox" id="paint" checked> Klick färbt sofort</label>
+        <label><input type="checkbox" id="useRgb"> RGB statt Palette</label>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Tasten-LEDs (Lichtführung)</h2>
+      <div class="row">
+        <button id="lgOn" class="pri">Lichtführung an</button><button id="lgOff">aus</button>
+        <span class="hint">SysEx 0x05. Ohne „an“ ignoriert das SL die Tasten-LEDs.</span>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button id="kAll">Alle Tasten in Pinselfarbe</button>
+        <button id="kRainbow">Regenbogen</button>
+        <button id="kRun">Lauflicht</button>
+        <button id="kOff">Alle Tasten aus</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label><input type="checkbox" id="echo"> Gedrückte Taste leuchtet in Pinselfarbe</label>
+        <label>Oktavlage <select id="oct"></select></label>
+      </div>
+      <p class="hint">Die LED-Nummer ist immer die Taste von links (0 bis 60). Die Oktavlage braucht man nur, damit gespielte Noten nach dem Umschalten der Oktave an der richtigen Taste erscheinen.</p>
+    </section>
+
+    <section class="card">
+      <h2>Displays</h2>
+      <div class="row">
+        <label>Layout <select id="layout"><option value="0">leer</option><option value="1">Knob</option><option value="2" selected>Box</option></select></label>
+        <button id="layoutSend">Layout setzen</button>
+        <button id="scrDemo">Spaltennummern zeigen</button>
+      </div>
+      <h3>Spalte</h3>
+      <div class="row"><label>Spalte <select id="col"></select></label><span class="hint" id="colHint"></span></div>
+      <div class="cols" id="colTexts" style="margin-top:6px"></div>
+      <div class="row" style="margin-top:6px" id="colColors"></div>
+      <div class="row" style="margin-top:6px" id="colValues"></div>
+      <div class="row" style="margin-top:8px"><button id="colSend" class="pri">Spalte senden</button><button id="colClear">Spalte leeren</button></div>
+      <h3>Hinweis im Mitteldisplay (verschwindet nach kurzer Zeit)</h3>
+      <div class="row"><input id="n1" maxlength="18" value="HALLO MARIAN" size="18"><input id="n2" maxlength="18" value="TESTSEITE" size="18"><button id="nSend">Senden</button></div>
+      <p class="hint">Je Zeile höchstens 9 Zeichen (Hinweis: 18), nur ASCII. Umlaute werden ersetzt.</p>
+    </section>
+
+    <section class="card">
+      <h2>LED-Nummern erforschen</h2>
+      <p class="hint">Die Tabelle im Programmer's Guide widerspricht sich ab Nummer 54. Hier eine Nummer nach der anderen weiß aufleuchten lassen und schauen, was am SL angeht.</p>
+      <div class="row">
+        <button id="idPrev">◀</button><input type="number" id="ledId" min="0" max="127" value="0"><button id="idNext">▶</button>
+        <span id="idName" class="hint"></span>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button id="idScan">Alle 0–127 durchlaufen</button><button id="idStop">Stopp</button>
+        <button id="ledRainbow">Alle Bedien-LEDs bunt</button><button id="ledOff">Alle Bedien-LEDs aus</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Nachricht senden</h2>
+      <div class="row"><label>An <select id="outSel"></select></label></div>
+      <h3>Note / CC / Programm</h3>
+      <div class="row">
+        <select id="mType"><option value="144">Note an</option><option value="128">Note aus</option><option value="176">CC</option><option value="192">Programm</option><option value="224">Pitchbend</option></select>
+        <label>Kanal <input type="number" id="mCh" min="1" max="16" value="16"></label>
+        <label>Nr. <input type="number" id="mA" min="0" max="127" value="0"></label>
+        <label>Wert <input type="number" id="mB" min="0" max="127" value="45"></label>
+        <button id="mSend">Senden</button>
+      </div>
+      <h3>Rohe Bytes (hex)</h3>
+      <div class="row"><select id="preset"></select></div>
+      <textarea id="raw" spellcheck="false">F0 7E 7F 06 01 F7</textarea>
+      <div class="row"><button id="rawSend" class="pri">Senden</button><span id="rawErr" class="hint"></span></div>
+    </section>
+  </div>
+
+  <section class="card" style="margin-top:14px">
+    <div class="row" style="justify-content:space-between">
+      <h2>MIDI-Protokoll</h2>
+      <div class="row">
+        <label><input type="checkbox" id="fIn" checked> eingehend</label>
+        <label><input type="checkbox" id="fOut" checked> ausgehend</label>
+        <label><input type="checkbox" id="fClock" checked> Clock/Sense ausblenden</label>
+        <button id="pause">Anhalten</button><button id="copy">Kopieren</button><button id="clear">Leeren</button>
+      </div>
+    </div>
+    <div id="log" aria-live="off"></div>
+  </section>
+</main>
+
+<script type="module">
+// ===================== Wissen über das SL MkIII (InControl) =====================
+// Quelle: Novation SL MkIII Programmer's Guide; Lichtführung-Befehl 0x05 aus DrivenByMoss.
+const HDR = [0xF0, 0x00, 0x20, 0x29, 0x02, 0x0A, 0x01];
+const $ = id => document.getElementById(id);
+
+// Novation-Palette (128 Farben, Werte wie bei Launchpad/SL, am Bildschirm genähert)
+const PALETTE = '000000 1c1c1c 7c7c7c fcfcfc ff4e48 fe0a00 5a0000 180002 ffbc63 ff5700 5a1d00 241802 fdfd21 fdfd00 585800 181800 81fd2b 40fd01 165800 132801 35fd2b 00fe00 005801 001800 35fc47 00fe00 005801 001800 32fd7f 00fd3a 015814 001c0e 2ffcb1 00fb91 015732 011810 39beff 00a7ff 014051 001018 4186ff 0050ff 011a5a 010619 4747ff 0000fe 00005a 000018 8347ff 5000ff 160067 0a0032 ff48fe ff00fe 5a005a 180018 fb4e83 ff0753 5a021b 210110 ff1901 9a3500 7a5101 3e6500 013800 005432 00537f 0000fe 01444d 1a00d1 7c7c7c 202020 ff0a00 bafd00 aaed01 56fd00 008800 01fc7b 00a7ff 021aff 3500ff 7800ff b4177e 412000 ff4a01 82e100 66fd00 00fe00 00fe00 45fd61 01fbcb 5086ff 274dc9 827aed d30cff ff065a ff7d01 b8b100 8afd00 815d00 3a2802 0d4c05 005037 131429 101f5a 6a3c18 ac0401 e15136 dc6900 fee100 99e101 60b500 1b1c31 dcfd54 76fbb9 9698ff 8b62ff 404040 747474 defcfc a20401 340100 00d201 004101 b8b100 3c3000 b45d00 4c1300'.split(' ').map(h => '#' + h);
+
+// Alle Bedienelemente: id → Name, Art, wie es sendet (CC/Note auf dem InControl-Port), LED-Nummer für RGB-SysEx
+const EL = {};
+const def = (id, o) => (EL[id] = { id, ...o });
+for (let i = 0; i < 8; i++) {
+  def('knob' + i, { name: `Drehregler ${i + 1}`, kind: 'knob', cc: 21 + i, v: 64 });
+  def('fader' + i, { name: `Fader ${i + 1}`, kind: 'fader', cc: 41 + i, led: 54 + i, v: 0 });
+}
+for (let i = 0; i < 24; i++) {
+  const where = i < 8 ? `obere Reihe ${i + 1}` : i < 16 ? `untere Reihe ${i - 7}` : `unter Fader ${i - 15}`;
+  def('soft' + i, { name: `Soft-Button ${i + 1} (${where})`, short: '', kind: 'button', cc: 51 + i, led: 4 + i });
+}
+const PAD_NOTES = [96, 97, 98, 99, 100, 101, 102, 103, 112, 113, 114, 115, 116, 117, 118, 119];
+PAD_NOTES.forEach((n, i) => def('pad' + i, { name: `Pad ${i + 1}`, kind: 'pad', note: n, led: 38 + i, v: 0 }));
+[
+  ['screenUp', 'Screen ▲', 81, 62], ['screenDown', 'Screen ▼', 82, 63], ['sceneTop', 'Scene ▶ oben', 83, 2], ['sceneBottom', 'Scene ▶ unten', 84, 3],
+  ['padsUp', 'Pads ▲', 85, 0], ['padsDown', 'Pads ▼', 86, 1], ['rightUp', 'Soft ▲', 87, 28], ['rightDown', 'Soft ▼', 88, 29],
+  ['grid', 'Grid', 89, 64], ['options', 'Options', 90, 65], ['shift', 'Shift', 91, null], ['duplicate', 'Duplicate', 92, 66], ['clear', 'Clear', 93, 67],
+  ['trackLeft', '◀ Track', 102, 30], ['trackRight', 'Track ▶', 103, 31],
+  ['rewind', '◀◀', 112, 33], ['forward', '▶▶', 113, 34], ['stop', '■', 114, 35], ['play', '▶', 115, 36], ['loop', 'Loop', 116, 37], ['record', '●', 117, 32],
+].forEach(([id, name, cc, led]) => def(id, { name, kind: 'button', cc, led }));
+for (let i = 0; i < 61; i++) def('key' + i, { name: `Taste ${i + 1}`, kind: 'key', keyIdx: i });
+def('pitch', { name: 'Pitch-Rad', kind: 'wheel', v: 8192 });
+def('mod', { name: 'Mod-Rad (CC 1)', kind: 'wheel', cc: 1, v: 0 });
+def('center', { name: 'Mitteldisplay', kind: 'screen', col: 8 });
+for (let i = 0; i < 8; i++) def('scr' + i, { name: `Display-Spalte ${i + 1}`, kind: 'screen', col: i });
+
+const byCC = {}, byNote = {}, byLed = {};
+for (const e of Object.values(EL)) {
+  if (e.kind === 'button' || e.kind === 'knob' || e.kind === 'fader') byCC[e.cc] = e;
+  if (e.kind === 'pad') byNote[e.note] = e;
+  if (e.led != null) byLed[e.led] = e;
+}
+
+// ===================== Zustand (Spiegel dessen, was ans SL gesendet wurde) =====================
+const S = {
+  leds: {},      // led-id oder 'cc:x'/'note:x' → {css, msg:[bytes]}  (wird bei „Neu einrichten“ erneut gesendet)
+  keys: {},      // Tastenindex → {css, msg}
+  layout: 2,
+  cols: Array.from({ length: 9 }, () => null), // pro Spalte: {texts, colors, values, rgb}
+  lightGuide: false,
+  pal: 45, mode: 0, rgb: [0, 127, 64],
+  sel: null,
+  lowestKey: 36,
+  cc: {},        // eingehende CCs vom Tasten-Port: nr → Wert
+};
+
+// ===================== MIDI =====================
+let access = null, inControl = null, sysex = false;
+
+async function connect() {
+  if (!navigator.requestMIDIAccess) { $('state').textContent = 'Dieser Browser kann kein Web MIDI. Bitte Chrome nehmen.'; $('state').className = 'pill bad'; return; }
+  try { access = await navigator.requestMIDIAccess({ sysex: true }); sysex = true; }
+  catch { access = await navigator.requestMIDIAccess(); sysex = false; }
+  $('noSysex').hidden = sysex;
+  access.onstatechange = e => { log('·', e.port.name, [], `${e.port.type === 'input' ? 'Eingang' : 'Ausgang'} ${e.port.state}`); wire(); };
+  wire();
+}
+
+function wire() {
+  for (const inp of access.inputs.values()) {
+    inp.onmidimessage = null;
+    if (inp.state !== 'connected') continue;
+    inp.onmidimessage = ev => onMessage(ev.data, inp.name);
+  }
+  const out = [...access.outputs.values()].find(o => o.state === 'connected' && /incontrol/i.test(o.name)) || null;
+  const changed = out?.id !== inControl?.id;
+  inControl = out;
+  const ins = [...access.inputs.values()].filter(p => p.state === 'connected').map(p => p.name);
+  const outs = [...access.outputs.values()].filter(p => p.state === 'connected');
+  $('ports').textContent = `Eingänge: ${ins.join(', ') || 'keine'} · Ausgänge: ${outs.map(o => o.name).join(', ') || 'keine'}`;
+  $('state').textContent = out ? `SL verbunden${sysex ? '' : ' (ohne SysEx)'}` : 'SL nicht gefunden (InControl-Port fehlt)';
+  $('state').className = 'pill ' + (out ? 'ok' : 'bad');
+  $('connect').textContent = 'Neu verbinden';
+  const cur = $('outSel').value;
+  $('outSel').innerHTML = outs.map(o => `<option value="${o.id}">${esc(o.name)}</option>`).join('');
+  if (outs.some(o => o.id === cur)) $('outSel').value = cur; else if (out) $('outSel').value = out.id;
+  if (changed && out) resend('InControl-Port neu');
+}
+
+function send(bytes, port = inControl, why = '') {
+  if (!port) { flash('Kein InControl-Ausgang. Ist das SL angeschlossen?'); return false; }
+  if (bytes[0] === 0xF0 && !sysex) { flash('SysEx nicht erlaubt'); return false; }
+  try { port.send(bytes); } catch (e) { log('!', port.name, bytes, 'Fehler: ' + e.message); return false; }
+  log('→', port.name, bytes, why || describe(bytes, true));
+  return true;
+}
+
+let lastIn = 0;
+function onMessage(data, port) {
+  const bytes = [...data];
+  const now = performance.now();
+  if (lastIn && now - lastIn > 20000 && $('autoResync')?.checked) resend('Eingabe nach Pause (Standby?)');
+  if (bytes[0] < 0xF8) lastIn = now;
+  log('←', port, bytes, describe(bytes, false, port));
+  const [st, a, b] = bytes, type = st & 0xF0;
+  const ic = /incontrol/i.test(port);
+  if (ic) {
+    if (type === 0xB0) {
+      const e = byCC[a]; if (!e) return;
+      if (e.kind === 'knob') e.v = Math.max(0, Math.min(127, e.v + (b < 64 ? b : b - 128)));
+      else if (e.kind === 'fader') e.v = b;
+      else { e.v = b; if (b > 0 && $('btnEcho')?.checked) paintEl(e); }
+      hit(e); if (e.kind !== 'button' || b > 0) select(e, true);
+      render();
+    } else if (type === 0x90 || type === 0x80) {
+      const e = byNote[a]; if (!e) return;
+      e.v = type === 0x90 ? b : 0; e.vel = b || e.vel;
+      hit(e); if (b > 0) select(e, true);
+      if (b > 0 && type === 0x90 && $('btnEcho')?.checked) paintEl(e);
+      render();
+    } else if (type === 0xA0) {
+      const e = byNote[a]; if (e) { e.v = b; e.at = b; render(); }
+    }
+    return;
+  }
+  // Tasten-Port: Noten, Räder, Pedale
+  if (type === 0x90 || type === 0x80) {
+    const i = a - S.lowestKey; const e = EL['key' + i];
+    const on = type === 0x90 && b > 0;
+    if (e) { e.down = on; if (on) { e.vel = b; e.note = a; hit(e); select(e, true); if ($('echo').checked) keyLed(i); } else if ($('echo').checked) keyLed(i, 0); }
+    renderKeys(); if (S.sel?.kind === 'key') renderInsp();
+  } else if (type === 0xE0) {
+    EL.pitch.v = (b << 7) | a; hit(EL.pitch); render();
+  } else if (type === 0xB0) {
+    S.cc[a] = b; if (a === 1) { EL.mod.v = b; hit(EL.mod); }
+    renderPedals(); render();
+  } else if (type === 0xD0) {
+    S.at = a; renderPedals();
+  }
+}
+
+// ===================== LEDs setzen =====================
+// Palettenfarbe per Note/CC: Kanal 16 fest, 2 blinken, 3 pulsieren
+const CH = [15, 1, 2];
+function paletteMsg(e, color, mode) {
+  const ch = CH[mode];
+  return e.kind === 'pad' ? [0x90 | ch, e.note, color] : [0xB0 | ch, e.cc, color];
+}
+function paintEl(e, off = false) {
+  if (e.kind === 'key') return keyLed(e.keyIdx, off ? 0 : undefined);
+  if (e.kind === 'screen' || e.kind === 'knob' || e.kind === 'wheel') return;
+  if (off) {
+    if (e.led != null) setRgb(e.led, [0, 0, 0], 1);
+    if (e.cc != null || e.note != null) setPal(e, 0, 0);
+    return;
+  }
+  if ($('useRgb').checked && e.led != null) setRgb(e.led, S.rgb, S.mode + 1);
+  else setPal(e, S.pal, S.mode);
+}
+function setPal(e, color, mode) {
+  if (e.kind === 'fader') { // Fader-LEDs haben keine CC-Farbe: über RGB mit der Palettenfarbe
+    return setRgb(e.led, hexTo127(PALETTE[color]), mode + 1);
+  }
+  const msg = paletteMsg(e, color, mode);
+  if (mode > 0) { // Blinken/Pulsieren zwischen Farbe und der festen Farbe: feste Farbe auf aus
+    const base = paletteMsg(e, 0, 0); send(base); }
+  send(msg);
+  S.leds[e.led ?? e.id] = { css: color ? PALETTE[color] : '', anim: mode, msg, el: e.id };
+  render();
+}
+function setRgb(id, rgb, behaviour = 1) {
+  const msg = [...HDR, 0x03, id, behaviour, ...rgb.map(c => c & 127), 0xF7];
+  send(msg);
+  const e = byLed[id];
+  S.leds[e ? e.led : id] = { css: rgb.some(c => c) ? css127(rgb) : '', anim: behaviour - 1, msg, el: e?.id };
+  render();
+}
+function keyLed(i, color = undefined) {
+  const c = color ?? S.pal, mode = color === 0 ? 0 : S.mode;
+  if (mode > 0) send([0x9F, i, 0]);
+  if (color === 0) send([0x91, i, 0]);
+  const msg = [0x90 | CH[mode], i, c];
+  send(msg);
+  S.keys[i] = c ? { css: PALETTE[c], anim: mode, msg } : null;
+  renderKeys();
+}
+function lightGuide(on) { send([...HDR, 0x05, on ? 1 : 0, 0xF7]); S.lightGuide = on; }
+
+// ===================== Displays =====================
+const ascii = (s, n) => String(s ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss').replace(/[^\x20-\x7E]/g, '?').slice(0, n);
+const txt = (s, n = 9) => [...ascii(s, n)].map(c => c.charCodeAt(0));
+function setLayout(l) {
+  send([...HDR, 0x01, l, 0xF7]); S.layout = l; $('layout').value = l;
+  S.cols = S.cols.map(() => null); render(); colForm();
+}
+function sendCol(col, c) {
+  const p = [];
+  c.texts.forEach((t, i) => p.push(col, 0x01, i, ...txt(t), 0));
+  if (c.rgb) c.colors.forEach((rgb, i) => p.push(col, 0x04, i, ...rgb.map(v => v & 127)));
+  else c.colors.forEach((pi, i) => p.push(col, 0x02, i, pi & 127));
+  if (col < 8) c.values.forEach((v, i) => p.push(col, 0x03, i, v & 127));
+  send([...HDR, 0x02, ...p, 0xF7]);
+  S.cols[col] = structuredClone(c); render();
+}
+function notify(a, b) {
+  send([...HDR, 0x04, ...txt(a, 18), 0, ...txt(b, 18), 0, 0xF7]);
+  S.note = [ascii(a, 18), ascii(b, 18)]; clearTimeout(S.noteT); S.noteT = setTimeout(() => { S.note = null; render(); }, 2500); render();
+}
+
+// Alles erneut senden (nach Standby schaltet das SL die Lichtführung aus)
+function resend(why) {
+  if (!inControl) return;
+  log('·', '', [], 'Neu einrichten: ' + why);
+  lightGuide(true);
+  send([...HDR, 0x01, S.layout, 0xF7]);
+  for (const v of Object.values(S.leds)) if (v?.msg) send(v.msg);
+  for (const v of Object.values(S.keys)) if (v?.msg) send(v.msg);
+  S.cols.forEach((c, i) => c && sendCol(i, c));
+}
+
+function allOff() {
+  for (let i = 0; i < 61; i++) { send([0x9F, i, 0]); send([0x91, i, 0]); send([0x92, i, 0]); }
+  S.keys = {};
+  for (const e of Object.values(EL)) if (e.led != null) send([...HDR, 0x03, e.led, 1, 0, 0, 0, 0xF7]);
+  S.leds = {};
+  setLayout(S.layout);
+  renderKeys(); render();
+}
+
+// ===================== Virtuelles SL aufbauen =====================
+function ctl(id, cls, label = '') {
+  const e = EL[id];
+  return `<div class="ctl ${cls}" data-id="${id}" title="${esc(e.name)}${e.cc != null ? ' · CC ' + e.cc : ''}${e.note != null ? ' · Note ' + e.note : ''}${e.led != null ? ' · LED ' + e.led : ''}">${label}</div>`;
+}
+function build() {
+  let L = '<div></div>';
+  for (let i = 0; i < 8; i++) L += ctl('knob' + i, 'knob', '<i></i>');
+  L += '<div></div>';
+  L += `<div class="side">${ctl('screenUp', 'btnv', '▲')}${ctl('screenDown', 'btnv', '▼')}</div>`;
+  for (let i = 0; i < 8; i++) L += `<div class="screen ctl" data-id="scr${i}"></div>`;
+  L += '<div></div><div></div>';
+  for (let i = 0; i < 8; i++) L += ctl('soft' + i, 'btnv', i + 1);
+  L += `<div class="side" style="grid-row:span 2">${ctl('rightUp', 'btnv', '▲')}${ctl('rightDown', 'btnv', '▼')}</div><div></div>`;
+  for (let i = 8; i < 16; i++) L += ctl('soft' + i, 'btnv', i + 1);
+  L += `<div class="side" style="grid-row:span 2;justify-content:center">${ctl('padsUp', 'btnv', 'Pads ▲')}${ctl('padsDown', 'btnv', 'Pads ▼')}</div>`;
+  for (let i = 0; i < 8; i++) L += ctl('pad' + i, 'pad', '<span class="pv"></span>' + (i + 1));
+  L += `<div class="side">${ctl('sceneTop', 'btnv', '▶')}</div>`;
+  for (let i = 8; i < 16; i++) L += ctl('pad' + i, 'pad', '<span class="pv"></span>' + (i + 1));
+  L += `<div class="side">${ctl('sceneBottom', 'btnv', '▶')}</div>`;
+  $('left').innerHTML = L;
+
+  let R = `<div class="screen center ctl" data-id="center"></div><div class="faders">`;
+  for (let i = 0; i < 8; i++) R += `<div class="fled" data-led="${54 + i}"></div>`;
+  for (let i = 0; i < 8; i++) R += ctl('fader' + i, 'fader', '<b></b><i></i>');
+  R += '</div><div class="fbtns">';
+  for (let i = 16; i < 24; i++) R += ctl('soft' + i, 'btnv', i + 1);
+  R += '</div><div class="cluster">';
+  R += ['shift', 'grid', 'options', 'duplicate', 'clear', 'record'].map(id => ctl(id, 'btnv', EL[id].name)).join('');
+  R += ['trackLeft', 'trackRight', 'rewind', 'forward', 'stop', 'play'].map(id => ctl(id, 'btnv', EL[id].name)).join('');
+  R += ctl('loop', 'btnv', 'Loop');
+  R += '</div>';
+  $('right').innerHTML = R;
+
+  // 61 Tasten ab C
+  const kb = $('kb'); const black = [1, 3, 6, 8, 10]; let whites = 0; const W = 36;
+  let html = '';
+  for (let i = 0; i < 61; i++) if (!black.includes(i % 12)) whites++;
+  let w = 0;
+  for (let i = 0; i < 61; i++) {
+    if (black.includes(i % 12)) {
+      html += `<div class="bk ctl" data-id="key${i}" style="left:calc(${w / W * 100}% - ${100 / W * 0.32}%);width:${100 / W * 0.64}%"><span class="kl"></span></div>`;
+    } else {
+      html += `<div class="wk ctl" data-id="key${i}"><span class="kl"></span>${i % 12 === 0 ? `<span>C${Math.floor(i / 12) + 2}</span>` : ''}</div>`;
+      w++;
+    }
+  }
+  kb.innerHTML = html;
+  $('board').addEventListener('click', ev => {
+    const t = ev.target.closest('[data-id]'); if (!t) return;
+    const e = EL[t.dataset.id];
+    select(e);
+    if ($('paint').checked && e.kind !== 'screen') paintEl(e);
+  });
+  $('board').addEventListener('contextmenu', ev => {
+    const t = ev.target.closest('[data-id]'); if (!t) return;
+    ev.preventDefault(); paintEl(EL[t.dataset.id], true);
+  });
+}
+
+function renderPedals() {
+  const cc = S.cc;
+  const named = { 64: 'Sustain (CC 64)', 11: 'Expression (CC 11)', 66: 'Sostenuto (CC 66)', 67: 'Soft (CC 67)' };
+  const others = Object.keys(cc).map(Number).filter(n => n !== 1 && !named[n]).sort((a, b) => a - b);
+  let h = '<b>Pedale und weitere CCs vom Tasten-Port:</b>';
+  for (const n of [64, 11, 66, 67]) {
+    if (cc[n] == null && n !== 64) continue;
+    h += n === 11 ? `<span class="ped">${named[n]} <span class="meter" style="--v:${cc[n] ?? 0}"></span> ${cc[n] ?? '–'}</span>`
+      : `<span class="ped"><span class="dot ${cc[n] >= 64 ? 'on' : ''}"></span>${named[n]} ${cc[n] ?? '–'}</span>`;
+  }
+  for (const n of others) h += `<span class="ped">CC ${n} <span class="meter" style="--v:${cc[n]}"></span> ${cc[n]}</span>`;
+  h += `<span class="ped">Aftertouch ${S.at ?? '–'}</span>`;
+  h += '<span class="hint" style="color:#9aa6d6">Fußschalter und Expression erscheinen hier mit ihrer CC-Nummer, sobald sie benutzt werden.</span>';
+  $('pedals').innerHTML = h;
+}
+
+function ledCss(e) {
+  const v = S.leds[e.led ?? e.id] || (e.led == null ? null : S.leds[e.led]);
+  return v?.css ? { c: v.css, anim: v.anim } : null;
+}
+function render() {
+  for (const el of document.querySelectorAll('#board [data-id]')) {
+    const e = EL[el.dataset.id];
+    if (e.kind === 'button' || e.kind === 'pad') {
+      const l = ledCss(e);
+      el.style.setProperty('--led', l ? l.c : '#23262f');
+      el.style.animation = l?.anim === 1 ? 'blink 1s steps(1) infinite' : l?.anim === 2 ? 'pulse 1.6s ease-in-out infinite' : '';
+      if (e.kind === 'pad') el.style.setProperty('--p', e.v || 0);
+    } else if (e.kind === 'knob') { el.style.setProperty('--v', e.v / 127 * 100 / 100 * 100); el.querySelector('i').textContent = e.v; }
+    else if (e.kind === 'fader') { el.style.setProperty('--v', e.v); el.querySelector('i').textContent = e.v; }
+    else if (e.id === 'pitch') el.style.setProperty('--w', e.v / 16383);
+    else if (e.id === 'mod') el.style.setProperty('--w', e.v / 127);
+    else if (e.kind === 'screen') renderScreen(el, e.col);
+    el.classList.toggle('sel', S.sel === e);
+  }
+  for (const el of document.querySelectorAll('.fled')) {
+    const v = S.leds[el.dataset.led]; el.style.setProperty('--led', v?.css || '#23262f');
+  }
+  if (S.sel && S.sel.kind !== 'key') renderInsp();
+}
+// Knob: --v in Prozent der 270°-Skala
+document.head.insertAdjacentHTML('beforeend', '<style>.knob{background:conic-gradient(from 225deg,var(--acc) calc(var(--v,0)*2.7deg),#2c3040 0 270deg,transparent 0)}@keyframes blink{50%{background:#23262f}}@keyframes pulse{50%{filter:brightness(.35)}}</style>');
+
+function renderScreen(el, col) {
+  const c = S.cols[col];
+  const pc = v => (c?.rgb ? css127(v) : PALETTE[v] || '#333');
+  const colors = c ? c.colors.map(pc) : ['#333', '#333', '#333'];
+  const t = c?.texts || [];
+  if (col === 8) {
+    el.style.setProperty('--c0', colors[0]);
+    el.innerHTML = t.map(x => `<div class="t">${esc(x)}</div>`).join('') +
+      `<div class="cbars"><span style="background:${colors[1]}"></span><span style="background:${colors[2]}"></span></div>` +
+      (S.note ? `<div class="note"><div>${esc(S.note[0])}</div><div>${esc(S.note[1])}</div></div>` : '');
+    return;
+  }
+  el.style.setProperty('--c0', S.layout === 1 ? colors[0] : 'transparent');
+  el.style.setProperty('--c2', colors[2]);
+  if (S.layout === 2) {
+    el.style.borderTopColor = 'transparent';
+    el.innerHTML = [0, 1, 2].map(b => `<div class="box ${c?.values?.[b] ? 'on' : ''}" style="--bc:${colors[b]}"><div class="t">${esc(t[b * 2] || '')}</div><div class="t">${esc(t[b * 2 + 1] || '')}</div></div>`).join('');
+  } else if (S.layout === 1) {
+    el.style.borderTopColor = '';
+    el.style.setProperty('--c1', colors[1]);
+    el.innerHTML = `<div class="t">${esc(t[0] || '')}</div><div class="t">${esc(t[1] || '')}</div><div class="bar" style="--v:${c?.values?.[0] ?? 0}"></div><div class="t" style="${c?.values?.[1] ? 'background:' + colors[1] + ';color:#000' : ''}">${esc(t[2] || '')}</div><div class="t">${esc(t[3] || '')}</div>`;
+  } else el.innerHTML = '';
+}
+
+function renderKeys() {
+  for (let i = 0; i < 61; i++) {
+    const el = document.querySelector(`[data-id="key${i}"]`), e = EL['key' + i], k = S.keys[i];
+    el.classList.toggle('down', !!e.down);
+    el.classList.toggle('sel', S.sel === e);
+    const kl = el.querySelector('.kl');
+    kl.style.setProperty('--kc', k?.css || 'transparent');
+    kl.style.animation = k?.anim === 1 ? 'blink 1s steps(1) infinite' : k?.anim === 2 ? 'pulse 1.6s ease-in-out infinite' : '';
+  }
+}
+
+function hit(e) {
+  const el = document.querySelector(`#board [data-id="${e.id}"]`); if (!el) return;
+  el.classList.add('hit'); clearTimeout(e._ht); e._ht = setTimeout(() => el.classList.remove('hit'), 180);
+}
+
+// ===================== Ausgewählt =====================
+function select(e, fromDevice = false) {
+  if (fromDevice && S.sel && S.sel !== e && $('lockSel')?.checked) return;
+  const prev = S.sel; S.sel = e;
+  if (e.kind === 'screen') { $('col').value = e.col; colForm(); }
+  if (e.led != null) $('ledId').value = e.led;
+  if (prev !== e || e.kind === 'key') { renderKeys(); }
+  render(); renderInsp();
+}
+function renderInsp() {
+  const e = S.sel; if (!e) return;
+  const rows = [['Element', esc(e.name)]];
+  if (e.cc != null) rows.push(['sendet', `CC ${e.cc} auf ${e.kind === 'wheel' ? 'dem Tasten-Port' : 'InControl, Kanal 16'}`]);
+  if (e.note != null && e.kind === 'pad') rows.push(['sendet', `Note ${e.note} (0x${hex(e.note)}) auf InControl, Anschlagstärke, Druck als Poly-Aftertouch`]);
+  if (e.kind === 'knob') rows.push(['Wert', `${e.v} (endlos: sendet +/- Schritte, Wert hier nur mitgezählt)`]);
+  if (e.kind === 'fader') rows.push(['Wert', e.v]);
+  if (e.kind === 'pad') rows.push(['zuletzt', `Anschlag ${e.vel ?? '–'}, Druck ${e.at ?? '–'}`]);
+  if (e.kind === 'button') rows.push(['zuletzt', e.v == null ? '–' : e.v ? 'gedrückt (127)' : 'losgelassen (0)']);
+  if (e.kind === 'key') rows.push(['LED-Nummer', `${e.keyIdx} → Note ${e.keyIdx} auf Kanal 16`], ['zuletzt', e.vel ? `Note ${e.note} (${noteName(e.note)}), Anschlag ${e.vel}` : '–']);
+  if (e.kind === 'wheel') rows.push(['Wert', e.id === 'pitch' ? `${e.v - 8192} (Mitte 0)` : e.v]);
+  if (e.led != null) rows.push(['LED-ID (RGB-SysEx)', `${e.led} (0x${hex(e.led)})`]);
+  if (e.kind === 'screen') rows.push(['SysEx-Spalte', e.col]);
+  let h = `<dl>${rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>`;
+  if (e.kind === 'button' || e.kind === 'pad' || e.kind === 'fader' || e.kind === 'key') {
+    h += `<div class="row"><button id="iPaint" class="pri">Pinselfarbe setzen</button><button id="iOff">Aus</button>`;
+    if (e.led != null) h += `<button id="iRgb">RGB setzen (SysEx)</button>`;
+    h += '</div>';
+  }
+  if (e.kind === 'screen') h += '<p class="hint">Texte und Farben im Feld „Displays“ einstellen.</p>';
+  $('inspBody').innerHTML = h;
+  $('iPaint') && ($('iPaint').onclick = () => paintEl(e));
+  $('iOff') && ($('iOff').onclick = () => paintEl(e, true));
+  $('iRgb') && ($('iRgb').onclick = () => setRgb(e.led, S.rgb, S.mode + 1));
+}
+
+// ===================== Farbe (Pinsel) =====================
+function buildPalette() {
+  $('pal').innerHTML = PALETTE.map((c, i) => `<button style="background:${c}" data-i="${i}" title="${i}" aria-label="Farbe ${i}"></button>`).join('');
+  $('pal').onclick = ev => { const b = ev.target.closest('button'); if (b) setPalIdx(+b.dataset.i); };
+  setPalIdx(S.pal);
+  $('mode').onchange = () => S.mode = +$('mode').value;
+  $('rgb').oninput = () => { S.rgb = hexTo127($('rgb').value); $('rgbTxt').textContent = `R ${S.rgb[0]} G ${S.rgb[1]} B ${S.rgb[2]} (0–127)`; };
+  $('rgb').oninput();
+}
+function setPalIdx(i) {
+  S.pal = i; $('palIdx').textContent = i; $('palSw').style.background = PALETTE[i];
+  for (const b of $('pal').children) b.classList.toggle('on', +b.dataset.i === i);
+}
+
+// ===================== Display-Formular =====================
+function colForm() {
+  const col = +$('col').value, L = S.layout, center = col === 8;
+  const n = center ? 4 : L === 2 ? 6 : L === 1 ? 4 : 0;
+  const c = S.cols[col];
+  const tl = center ? ['Zeile 1', 'Zeile 2', 'Zeile 3', 'Zeile 4'] : L === 2 ? ['oben 1', 'oben 2', 'Mitte 1', 'Mitte 2', 'unten 1', 'unten 2'] : ['über Knopf 1', 'über Knopf 2', 'unten 1', 'unten 2'];
+  $('colTexts').innerHTML = Array.from({ length: n }, (_, i) => `<input type="text" maxlength="9" data-t="${i}" placeholder="${tl[i]}" value="${esc(c?.texts?.[i] ?? '')}">`).join('');
+  const cn = center ? ['Balken links', 'Balken rechts oben', 'Balken rechts unten'] : L === 2 ? ['Box oben', 'Box Mitte', 'Box unten'] : ['Balken oben', 'Knopf-Linie', 'Balken unten'];
+  $('colColors').innerHTML = n ? `<label><input type="checkbox" id="colRgb" ${c?.rgb ?? center ? 'checked' : ''}> RGB statt Palette</label>` +
+    cn.map((t, i) => `<label>${t} <input type="number" min="0" max="127" data-pi="${i}" value="${c && !c.rgb ? c.colors[i] : [45, 21, 5][i]}"><input type="color" data-rgb="${i}" value="${c?.rgb ? css127(c.colors[i]) : ['#4747ff', '#00fe00', '#fe0a00'][i]}"></label>`).join('') : '';
+  const vn = center || L === 0 ? [] : L === 2 ? ['Box oben gefüllt', 'Box Mitte gefüllt', 'Box unten gefüllt'] : ['Knopfwert', 'unterer Text markiert'];
+  $('colValues').innerHTML = vn.map((t, i) => L === 1 && i === 0
+    ? `<label>${t} <input type="number" min="0" max="127" data-v="${i}" value="${c?.values?.[i] ?? 64}"></label>`
+    : `<label><input type="checkbox" data-v="${i}" ${c?.values?.[i] ? 'checked' : ''}> ${t}</label>`).join('');
+  $('colHint').textContent = !center && L === 0 ? 'Layout „leer“: Spalten zeigen nichts. Erst Knob oder Box setzen.' : center ? 'Mitteldisplay, bleibt stehen (anders als der Hinweis).' : '';
+  syncColorInputs();
+}
+function syncColorInputs() {
+  const rgb = $('colRgb')?.checked;
+  document.querySelectorAll('[data-pi]').forEach(x => x.hidden = rgb);
+  document.querySelectorAll('[data-rgb]').forEach(x => x.hidden = !rgb);
+}
+function readCol() {
+  const rgb = !!$('colRgb')?.checked;
+  return {
+    texts: [...document.querySelectorAll('[data-t]')].map(x => x.value),
+    rgb,
+    colors: rgb ? [...document.querySelectorAll('[data-rgb]')].map(x => hexTo127(x.value)) : [...document.querySelectorAll('[data-pi]')].map(x => +x.value),
+    values: [...document.querySelectorAll('[data-v]')].map(x => x.type === 'checkbox' ? (x.checked ? 1 : 0) : +x.value),
+  };
+}
+
+// ===================== Protokoll =====================
+const LOG = []; let paused = false;
+function log(dir, port, bytes, desc) {
+  if (paused) return;
+  const isClock = bytes[0] === 0xF8 || bytes[0] === 0xFE;
+  LOG.push({ t: new Date().toISOString().slice(11, 23), dir, port, bytes, desc, isClock });
+  if (LOG.length > 2000) LOG.splice(0, LOG.length - 2000);
+  if ((dir === '←' && !$('fIn').checked) || (dir === '→' && !$('fOut').checked) || (isClock && $('fClock').checked)) return;
+  const div = document.createElement('div');
+  div.innerHTML = `<span>${LOG.at(-1).t}</span><span class="${dir === '→' ? 'o' : 'i'}">${dir}</span><span class="d" title="${esc(port)}">${esc(shortPort(port))}</span><span>${hexs(bytes, 40)} <span class="d">${esc(desc)}</span></span>`;
+  const box = $('log'), atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 20;
+  box.append(div); while (box.children.length > 600) box.firstChild.remove();
+  if (atEnd) box.scrollTop = box.scrollHeight;
+}
+const shortPort = p => String(p).replace(/Novation\s*/i, '').replace(/SL MkIII\s*/i, 'SL ');
+function describe(b, out, port = '') {
+  const [st, a, c] = b, type = st & 0xF0, ch = (st & 15) + 1;
+  if (st === 0xF0) {
+    if (b[1] === 0x7E && b[3] === 0x06 && b[4] === 0x02) return `Identität: Firmware ${b.slice(-5, -1).map(x => x & 15).join('')}`;
+    if (b[1] === 0x7E) return 'Geräteabfrage';
+    if (b.slice(0, 7).join() === HDR.join()) {
+      const cmd = b[7];
+      return { 1: `Layout ${['leer', 'Knob', 'Box'][b[8]] ?? b[8]}`, 2: 'Display-Eigenschaften', 3: `LED ${b[8]} ${['', 'fest', 'blinken', 'pulsieren'][b[9]] ?? ''} RGB ${b[10]},${b[11]},${b[12]}${byLed[b[8]] ? ' (' + byLed[b[8]].name + ')' : ''}`, 4: 'Hinweis im Mitteldisplay', 5: `Lichtführung ${b[8] ? 'an' : 'aus'}` }[cmd] ?? `Novation-Befehl 0x${hex(cmd)}`;
+    }
+    return 'SysEx';
+  }
+  if (st === 0xF8) return 'Clock'; if (st === 0xFE) return 'Active Sense';
+  if (st === 0xFA) return 'Start'; if (st === 0xFC) return 'Stop';
+  const ic = /incontrol/i.test(port) || out;
+  if (type === 0x90 || type === 0x80) {
+    const on = type === 0x90 && c > 0;
+    if (out && (ch === 16 || ch === 2 || ch === 3)) {
+      const what = byNote[a]?.name ?? `Taste-LED ${a}`;
+      return `${what} Farbe ${c} ${{ 16: 'fest', 2: 'blinken', 3: 'pulsieren' }[ch]}`;
+    }
+    if (ic && byNote[a]) return `${byNote[a].name} ${on ? 'gedrückt, Anschlag ' + c : 'losgelassen'}`;
+    return `Note ${noteName(a)} (${a}) ${on ? 'an, Anschlag ' + c : 'aus'} · Kanal ${ch}`;
+  }
+  if (type === 0xA0) return `${byNote[a]?.name ?? 'Note ' + a} Druck ${c}`;
+  if (type === 0xB0) {
+    if (out && (ch === 16 || ch === 2 || ch === 3) && byCC[a]) return `${byCC[a].name} Farbe ${c} ${{ 16: 'fest', 2: 'blinken', 3: 'pulsieren' }[ch]}`;
+    if (ic && byCC[a]) { const e = byCC[a]; return e.kind === 'knob' ? `${e.name} ${c < 64 ? '+' + c : c - 128}` : e.kind === 'fader' ? `${e.name} ${c}` : `${e.name} ${c ? 'gedrückt' : 'losgelassen'}`; }
+    return `CC ${a} = ${c}${{ 1: ' (Mod-Rad)', 11: ' (Expression)', 64: ' (Sustain)', 66: ' (Sostenuto)', 67: ' (Soft)' }[a] ?? ''} · Kanal ${ch}`;
+  }
+  if (type === 0xE0) return `Pitch ${((c << 7) | a) - 8192} · Kanal ${ch}`;
+  if (type === 0xD0) return `Aftertouch ${a} · Kanal ${ch}`;
+  if (type === 0xC0) return `Programm ${a + 1} · Kanal ${ch}`;
+  return '';
+}
+
+// ===================== Hilfen =====================
+function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+const hex = n => n.toString(16).toUpperCase().padStart(2, '0');
+const hexs = (b, max = 999) => b.length > max ? b.slice(0, max).map(hex).join(' ') + ` … (${b.length} Bytes)` : b.map(hex).join(' ');
+const NN = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'H'];
+const noteName = n => NN[n % 12] + (Math.floor(n / 12) - 1);
+const hexTo127 = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) >> 1);
+const css127 = rgb => '#' + rgb.map(v => hex(Math.min(255, Math.round(v * 255 / 127))).toLowerCase()).join('');
+function flash(msg) { $('rawErr').textContent = msg; log('!', '', [], msg); }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// ===================== Bedienung =====================
+build(); buildPalette(); renderPedals();
+for (let i = 0; i <= 8; i++) $('col').insertAdjacentHTML('beforeend', `<option value="${i}">${i === 8 ? 'Mitte' : i + 1}</option>`);
+for (let o = -3; o <= 3; o++) $('oct').insertAdjacentHTML('beforeend', `<option value="${o}" ${o === 0 ? 'selected' : ''}>${o > 0 ? '+' + o : o}</option>`);
+$('oct').onchange = () => { S.lowestKey = 36 + 12 * +$('oct').value; };
+colForm(); render(); renderKeys(); renderInsp();
+
+$('connect').onclick = () => connect();
+$('resend').onclick = () => resend('von Hand');
+$('allOff').onclick = () => allOff();
+$('lgOn').onclick = () => lightGuide(true);
+$('lgOff').onclick = () => lightGuide(false);
+$('kAll').onclick = () => { for (let i = 0; i < 61; i++) keyLed(i); };
+$('kOff').onclick = () => { for (let i = 0; i < 61; i++) keyLed(i, 0); };
+$('kRainbow').onclick = () => { const r = [5, 9, 13, 17, 21, 29, 33, 37, 41, 45, 49, 53, 57]; for (let i = 0; i < 61; i++) { const m = S.mode; S.mode = 0; keyLed(i, r[Math.floor(i / 61 * r.length)]); S.mode = m; } };
+let running = false;
+$('kRun').onclick = async () => {
+  if (running) { running = false; return; } running = true; $('kRun').textContent = 'Lauflicht stoppen';
+  for (let i = 0; running && i < 122; i++) { const k = i < 61 ? i : 121 - i; keyLed(k); await sleep(40); keyLed(k, 0); }
+  running = false; $('kRun').textContent = 'Lauflicht';
+};
+
+$('layoutSend').onclick = () => setLayout(+$('layout').value);
+$('col').onchange = colForm;
+$('colColors').addEventListener('change', e => { if (e.target.id === 'colRgb') syncColorInputs(); });
+$('colSend').onclick = () => sendCol(+$('col').value, readCol());
+$('colClear').onclick = () => { const c = readCol(); c.texts = c.texts.map(() => ''); c.values = c.values.map(() => 0); sendCol(+$('col').value, c); colForm(); };
+$('scrDemo').onclick = () => {
+  if (S.layout === 0) setLayout(2);
+  for (let i = 0; i < 8; i++) {
+    const t = S.layout === 2 ? [`SPALTE ${i + 1}`, `Knopf ${i + 1}`, 'MITTE', `CC ${21 + i}`, 'UNTEN', `Soft ${i + 1}`] : [`SPALTE ${i + 1}`, `CC ${21 + i}`, `Soft ${i + 1}`, `Soft ${i + 9}`];
+    sendCol(i, { texts: t, rgb: false, colors: [45, 21 + i * 4, 5], values: S.layout === 2 ? [0, i % 2, 0] : [i * 16, 0] });
+  }
+  sendCol(8, { texts: ['SL MK3', 'TESTSEITE', 'MITTE', 'Zeile 4'], rgb: true, colors: [[0, 127, 64], [0, 64, 127], [127, 40, 0]], values: [] });
+  colForm();
+};
+$('nSend').onclick = () => notify($('n1').value, $('n2').value);
+
+// LED-Nummern erforschen
+let lastId = null, scanning = false;
+function showId(id) {
+  id = Math.max(0, Math.min(127, id)); $('ledId').value = id;
+  if (lastId != null && lastId !== id) send([...HDR, 0x03, lastId, 1, 0, 0, 0, 0xF7]);
+  send([...HDR, 0x03, id, 1, 127, 127, 127, 0xF7]); lastId = id;
+  $('idName').textContent = byLed[id] ? `laut Tabelle: ${byLed[id].name}` : 'in der Tabelle nicht belegt';
+}
+$('idPrev').onclick = () => showId(+$('ledId').value - 1);
+$('idNext').onclick = () => showId(+$('ledId').value + 1);
+$('ledId').onchange = () => showId(+$('ledId').value);
+$('idScan').onclick = async () => { scanning = true; for (let i = +$('ledId').value; scanning && i < 128; i++) { showId(i); await sleep(400); } scanning = false; };
+$('idStop').onclick = () => { scanning = false; };
+$('ledRainbow').onclick = () => { let k = 0; for (const e of Object.values(EL)) if (e.led != null) setRgb(e.led, hexTo127(PALETTE[[5, 9, 13, 21, 33, 37, 45, 49, 53, 57][k++ % 10]]), 1); };
+$('ledOff').onclick = () => { for (const e of Object.values(EL)) if (e.led != null) setRgb(e.led, [0, 0, 0], 1); };
+
+// Senden
+$('mSend').onclick = () => {
+  const t = +$('mType').value, ch = (+$('mCh').value - 1) & 15, a = +$('mA').value & 127, b = +$('mB').value & 127;
+  const port = access?.outputs.get($('outSel').value);
+  const msg = t === 192 ? [t | ch, a] : t === 224 ? [t | ch, a, b] : [t | ch, a, b];
+  send(msg, port);
+};
+const PRESETS = [
+  ['Vorlage wählen …', ''],
+  ['Geräteabfrage (Identität, Firmware)', 'F0 7E 7F 06 01 F7'],
+  ['Lichtführung an', 'F0 00 20 29 02 0A 01 05 01 F7'],
+  ['Lichtführung aus', 'F0 00 20 29 02 0A 01 05 00 F7'],
+  ['Layout leer', 'F0 00 20 29 02 0A 01 01 00 F7'],
+  ['Layout Knob', 'F0 00 20 29 02 0A 01 01 01 F7'],
+  ['Layout Box', 'F0 00 20 29 02 0A 01 01 02 F7'],
+  ['Play-LED grün (RGB)', 'F0 00 20 29 02 0A 01 03 24 01 00 7F 00 F7'],
+  ['Pad 1 rot pulsierend (RGB)', 'F0 00 20 29 02 0A 01 03 26 03 7F 00 00 F7'],
+  ['Hinweis „HALLO“', 'F0 00 20 29 02 0A 01 04 48 41 4C 4C 4F 00 00 F7'],
+  ['Spalte 1 Text oben „TEST“', 'F0 00 20 29 02 0A 01 02 00 01 00 54 45 53 54 00 F7'],
+  ['Taste 1 grün (Note, Kanal 16)', '9F 00 15'],
+  ['Pad 1 blau (Note, Kanal 16)', '9F 60 2D'],
+  ['Play-Knopf gelb blinkend (CC, Kanal 2)', 'B1 73 0D'],
+];
+$('preset').innerHTML = PRESETS.map(([n], i) => `<option value="${i}">${esc(n)}</option>`).join('');
+$('preset').onchange = () => { const v = PRESETS[+$('preset').value][1]; if (v) $('raw').value = v; };
+$('rawSend').onclick = () => {
+  $('rawErr').textContent = '';
+  const parts = $('raw').value.trim().split(/[\s,]+/).filter(Boolean);
+  const bytes = parts.map(p => parseInt(p.replace(/^0x/i, ''), 16));
+  if (!bytes.length || bytes.some(b => isNaN(b) || b < 0 || b > 255)) { $('rawErr').textContent = 'Nur Hex-Bytes 00 bis FF, durch Leerzeichen getrennt.'; return; }
+  if (bytes[0] === 0xF0 && bytes.at(-1) !== 0xF7) { $('rawErr').textContent = 'SysEx muss mit F7 enden.'; return; }
+  send(bytes, access?.outputs.get($('outSel').value));
+};
+
+// Protokoll
+$('pause').onclick = () => { paused = !paused; $('pause').textContent = paused ? 'Weiter' : 'Anhalten'; };
+$('clear').onclick = () => { LOG.length = 0; $('log').innerHTML = ''; };
+$('copy').onclick = () => navigator.clipboard.writeText(LOG.map(l => `${l.t} ${l.dir} ${l.port} ${hexs(l.bytes)} ${l.desc}`).join('\n')).then(() => $('copy').textContent = 'Kopiert', () => {});
+document.addEventListener('visibilitychange', () => { if (!document.hidden && inControl && $('autoResync')?.checked) resend('Fenster wieder sichtbar'); });
+
+// Chrome verbindet ohne Klick, wenn MIDI schon einmal erlaubt wurde
+navigator.permissions?.query({ name: 'midi', sysex: true }).then(p => { if (p.state === 'granted') connect(); }).catch(() => {});
+window.__sl = { S, EL, send, setRgb, keyLed, notify, sendCol };
+</script>
+</body>
+</html>
