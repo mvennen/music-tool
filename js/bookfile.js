@@ -1,5 +1,5 @@
 // Buchpaket: ein ganzes Notenbuch in einer Datei .mxlbook (ZIP) (siehe README „Buchpaket“).
-//   buch.json  {format:'musiktool-buch', version:1, title, subtitle?, author?, publisher?, number?, year?, ismn?, language?,
+//   buch.json  {format:'musiktool-buch', version:1, title, short?, subtitle?, author?, publisher?, number?, year?, ismn?, language?,
 //               info?, cover?: 'cover.jpg', songs:[{file:'lieder/01-….mxl', title, page?}]}
 //   cover.jpg|png  Titelbild des Buchs
 //   lieder/*.mxl   je Lied ein Liedpaket mit allen Stufen (Reihenfolge = Reihenfolge im Buch)
@@ -7,7 +7,7 @@ import { readSongFile, fileNameFor } from './songfile.js';
 import { writeZip, text, dataUrlBytes, bytesDataUrl } from './zip.js';
 
 export const BOOK_FORMAT = 'musiktool-buch';
-const META = ['subtitle', 'author', 'publisher', 'number', 'year', 'ismn', 'language'];
+const META = ['short', 'subtitle', 'author', 'publisher', 'number', 'year', 'ismn', 'language'];
 const IMG = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
 const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
 const slug = s => (s || 'buch').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).toLowerCase() || 'buch';

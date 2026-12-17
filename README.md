@@ -53,12 +53,14 @@ Ein Notenbuch zum Weitergeben: Buchangaben, Cover und je Lied ein Liedpaket. Die
 
 ```
 buch.json      {"format": "musiktool-buch", "version": 1, "title": "…",
-                "subtitle", "author", "publisher", "number", "year", "ismn", "language", "info" (alle optional),
+                "short", "subtitle", "author", "publisher", "number", "year", "ismn", "language", "info" (alle optional),
                 "cover": "cover.jpg",
                 "songs": [{"file": "lieder/01-….mxl", "title": "…", "page": 4}, …]}
 cover.jpg      Titelbild (jpg, png oder webp)
 lieder/*.mxl   Liedpakete (siehe oben), Reihenfolge wie in "songs"
 ```
+
+Steht ein Lied mit gleichem Titel schon in einem anderen Buch, wird es beim Einlesen ein eigenes Lied mit dem Kurznamen des Buchs im Titel, z. B. „Leise rieselt der Schnee (Weihnachtslieder 1)“; `short` ist dieser Kurzname (sonst der Buchtitel).
 
 Im `musiktool.json` eines Lieds sind zusätzlich erlaubt: `info` (Text zum Stück), `lyrics` (weitere Strophen), `page`, `book`, `origin`, `lyricist`. Die erste Strophe steht als `<lyric>` direkt in der MusicXML.
 
