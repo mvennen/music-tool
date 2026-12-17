@@ -202,7 +202,7 @@ function showLevel(keepPlace) {
   $('songWarn').hidden = !warn.length; $('songWarn').textContent = warn.join(' ');
   $('play').disabled = player.mode === 'learn';
   $('sheetMsg').textContent = song.xml ? '' : 'Für dieses Lied gibt es kein Notenblatt. Lieder mit Stufen oder MusicXML-Dateien haben eins.';
-  sheet.load(song.xml).catch(err => { $('sheetMsg').textContent = 'Notenblatt konnte nicht angezeigt werden: ' + err.message; });
+  sheet.load(song.xml, sheetOpts()).catch(err => { $('sheetMsg').textContent = 'Notenblatt konnte nicht angezeigt werden: ' + err.message; });
   midi.notify(song.title, lv ? `Stufe ${lv.level} ${lv.name}` : 'Bereit');
   sendSong();
   syncChordBox();
@@ -235,16 +235,29 @@ $('regSel').onchange = e => {
   showLevel(true);
 };
 
-// Ansicht: Notenblatt oder Notenbahn
+// Ansicht: Notenblatt, Kombiniert (beide Hände in einem System) oder Notenbahn
+const isSheet = v => v === 'sheet' || v === 'combined';
+function sheetOpts() { return { layout: cfg.view === 'combined' ? cfg.combo : 'staves', colors: cfg.handColors }; }
 function setView(v) {
   cfg = settings.set({ view: v });
   document.querySelectorAll('[data-view]').forEach(x => x.classList.toggle('on', x.dataset.view === v));
-  $('main').classList.toggle('sheet', v === 'sheet');
-  view.keysOnly = v === 'sheet';
-  sheet.show(v === 'sheet');
+  $('main').classList.toggle('sheet', isSheet(v));
+  $('comboBox').hidden = v !== 'combined';
+  $('colorBox').hidden = !isSheet(v);
+  view.keysOnly = isSheet(v);
+  if (player.song) { sheet.load(player.song.xml, sheetOpts()).catch(err => { $('sheetMsg').textContent = 'Notenblatt konnte nicht angezeigt werden: ' + err.message; }); sendSong(); }
+  sheet.show(isSheet(v));
   view.resize();
 }
 document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => setView(b.dataset.view));
+document.querySelectorAll('[data-combo]').forEach(b => b.onclick = () => {
+  cfg = settings.set({ combo: b.dataset.combo });
+  document.querySelectorAll('[data-combo]').forEach(x => x.classList.toggle('on', x.dataset.combo === cfg.combo));
+  setView(cfg.view);
+});
+document.querySelectorAll('[data-combo]').forEach(x => x.classList.toggle('on', x.dataset.combo === cfg.combo));
+$('handColors').checked = cfg.handColors;
+$('handColors').onchange = e => { cfg = settings.set({ handColors: e.target.checked }); sheet.setColors(cfg.handColors); sendSong(); };
 
 async function loadDemo() { const res = await fetch('songs/ode-an-die-freude.json'); return toPackage(await res.json()); }
 $('demo').onclick = async () => openPackage(await loadDemo());
@@ -388,7 +401,7 @@ function setPanel(open) {
   $('panel').hidden = !open;
   $('panelBtn').setAttribute('aria-pressed', open);
   cfg = settings.set({ panel: open });
-  requestAnimationFrame(() => { view.resize(); if (cfg.view === 'sheet') sheet.render(); });
+  requestAnimationFrame(() => { view.resize(); if (isSheet(cfg.view)) sheet.render(); });
 }
 $('panelBtn').onclick = () => setPanel($('panel').hidden);
 $('panelClose').onclick = () => setPanel(false);
@@ -524,7 +537,7 @@ addEventListener('pagehide', () => { midi.clearKeyLeds(); midi.setLightGuide(fal
 function songMsg() {
   const song = player.song;
   if (!song) return null;
-  return { t: 'song', xml: song.xml || null, title: song.title, sub: [$('levelName').textContent && `Stufe ${$('levelName').textContent}`, $('keySel').selectedOptions[0]?.textContent.split(' (')[0]].filter(Boolean).join(' · ') };
+  return { t: 'song', xml: song.xml || null, ...sheetOpts(), title: song.title, sub: [$('levelName').textContent && `Stufe ${$('levelName').textContent}`, $('keySel').selectedOptions[0]?.textContent.split(' (')[0]].filter(Boolean).join(' · ') };
 }
 function sendSong(only) { if (link.count) { const m = songMsg(); if (m) link.send(m, only); lastPosSig = null; } }
 function sendPos() {

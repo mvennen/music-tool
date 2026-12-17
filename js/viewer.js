@@ -16,7 +16,7 @@ function onData(d) {
     $('songTitle').textContent = d.title || 'Lied';
     $('songSub').textContent = d.sub || ' ';
     $('msg').textContent = d.xml ? '' : 'Für dieses Lied gibt es kein Notenblatt.';
-    sheet.load(d.xml || null).then(() => sheet.render()).catch(e => { $('msg').textContent = 'Notenblatt konnte nicht angezeigt werden: ' + e.message; });
+    sheet.load(d.xml || null, { layout: d.layout || 'staves', colors: !!d.colors }).then(() => sheet.render()).catch(e => { $('msg').textContent = 'Notenblatt konnte nicht angezeigt werden: ' + e.message; });
   } else if (d.t === 'pos') {
     sheet.update(d.pos, d.expected || [], d.held || []);
     $('pos').textContent = d.info || '';

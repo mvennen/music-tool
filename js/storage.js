@@ -15,7 +15,9 @@ export const DEFAULT_SETTINGS = {
   hands: 'RL',
   tempo: 0.7,
   lastSong: null,
-  view: 'sheet',  // 'sheet' = Notenblatt, 'roll' = Notenbahn
+  view: 'sheet',  // 'sheet' = Notenblatt, 'combined' = beide Hände in einem System, 'roll' = Notenbahn
+  combo: 'compact', // kombiniert: 'compact' = linke Hand oktaviert (8vb), 'real' = echte Tonhöhe
+  handColors: true, // Noten zart in der Farbe ihrer Hand, die aktuellen kräftig
   pedalSustain: 'back', // Pedal in der Sustain-Buchse (CC64): 'back', 'start', 'play', 'sustain' oder 'off'
   pedalFoot: 'start',    // Pedal in der Footswitch-Buchse
   footCC: null,          // CC-Nummer der Footswitch-Buchse, wird angelernt

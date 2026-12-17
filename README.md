@@ -21,7 +21,7 @@
 - **Fingersätze:** werden für das ganze Lied optimiert (Daumen-Untersatz, Übersetzen, Spreizungen, schwarze Tasten). Fingersätze aus der Lied-Datei haben Vorrang.
 - Fehlt ein Ton, der zusammen mit anderen angeschlagen werden soll (Akkord), blinkt seine Tasten-LED.
 - Die nächsten Noten leuchten auf der Bildschirm-Klaviatur, auf den Tasten-LEDs (wenn das Keyboard im InControl-Modus ist) und das Display zeigt Titel und Takt.
-- **Notenblatt oder Notenbahn** (umschaltbar): Im Notenblatt läuft ein Cursor mit, die Noten zum Anschlagen sind blau (rechts) bzw. grün (links).
+- **Notenblatt, Kombiniert oder Notenbahn** (umschaltbar): Im Notenblatt läuft ein Cursor mit, die Noten zum Anschlagen sind blau (rechts) bzw. grün (links). „Kombiniert“ zeigt beide Hände in einem Notensystem: die linke Hand wahlweise kompakt eine Oktave höher (Hinweis 8vb) oder in echter Tonhöhe. „Hände farbig“ färbt alle Noten zart in der Farbe ihrer Hand.
 - **Stufen-Slider:** Lieder bringen bis zu 5 vorab berechnete Stufen mit (1 Melodie, 2 Melodie + Bass, 3 Melodie + Akkorde, 4 Leichte Begleitung, 5 Original). Beim Wechsel (auch mit ↑/↓) bleibt man im selben Takt.
 - **Tonart:** Neben dem Original bietet der Spieler jede Tonart an, die auf die 61 Tasten passt, die leichteren (weniger schwarze Tasten) zuerst, und transponiert selbst.
 - **Lage:** beide Hände oder eine Hand eine Oktave höher oder tiefer, Hände näher zusammen oder weiter auseinander. Angeboten wird nur, was auf die Tasten passt.

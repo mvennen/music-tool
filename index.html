@@ -54,7 +54,11 @@
   <aside id="panel" aria-label="Lied anpassen">
     <h2>Lied anpassen <button id="panelClose" class="icon small" aria-label="Seitenleiste schließen">✕</button></h2>
     <div class="field">Ansicht
-      <div class="seg" role="radiogroup" aria-label="Ansicht"><button data-view="sheet">Notenblatt</button><button data-view="roll">Notenbahn</button></div></div>
+      <div class="seg wide" role="radiogroup" aria-label="Ansicht"><button data-view="sheet" title="Wie gedruckt: rechte Hand oben, linke unten">Notenblatt</button><button data-view="combined" title="Beide Hände in einem Notensystem">Kombiniert</button><button data-view="roll">Notenbahn</button></div></div>
+    <div class="field" id="comboBox" hidden>Linke Hand im kombinierten System
+      <div class="seg wide" role="radiogroup" aria-label="Lage der linken Hand"><button data-combo="compact" title="Linke Hand eine (oder zwei) Oktaven höher notiert, Hinweis 8vb: wenig Hilfslinien">Kompakt 8vb</button><button data-combo="real" title="Echte Tonhöhe, tiefe Noten mit Hilfslinien">Echte Tonhöhe</button></div></div>
+    <label class="check" id="colorBox" title="Alle Noten zart blau (rechts) und grün (links) wie die LEDs; die Noten, die dran sind, kräftig">
+      <input type="checkbox" id="handColors"> Hände farbig</label>
     <label class="field" id="levelBox">Stufe <b id="levelName">–</b><input id="level" type="range" min="0" max="4" step="1" value="0"></label>
     <label class="field" id="keyBox">Tonart <select id="keySel"></select></label>
     <label class="field" id="regBox">Lage <select id="regSel"></select></label>
