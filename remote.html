@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Musik Tool – Anzeige</title>
+<!-- version:start -->
+<meta name="version" content="94419f5" data-date="2026-12-17T08:57:13+01:00">
+<script type="importmap">{"imports": {"./js/app.js": "./js/app.js?v=94419f5", "./js/fingering.js": "./js/fingering.js?v=94419f5", "./js/link.js": "./js/link.js?v=94419f5", "./js/midi.js": "./js/midi.js?v=94419f5", "./js/player.js": "./js/player.js?v=94419f5", "./js/preview.js": "./js/preview.js?v=94419f5", "./js/sheet.js": "./js/sheet.js?v=94419f5", "./js/song.js": "./js/song.js?v=94419f5", "./js/songfile.js": "./js/songfile.js?v=94419f5", "./js/sound.js": "./js/sound.js?v=94419f5", "./js/storage.js": "./js/storage.js?v=94419f5", "./js/transpose.js": "./js/transpose.js?v=94419f5", "./js/view.js": "./js/view.js?v=94419f5", "./js/viewer.js": "./js/viewer.js?v=94419f5", "./js/zip.js": "./js/zip.js?v=94419f5"}}</script>
+<!-- version:end -->
+<link rel="stylesheet" href="css/app.css?v=94419f5">
+<script src="vendor/osmd/opensheetmusicdisplay.min.js?v=94419f5" defer></script>
+<script src="vendor/peerjs/peerjs.min.js?v=94419f5" defer></script>
+</head>
+<body class="remote">
+<header>
+  <div class="title">
+    <h1 id="songTitle">Musik Tool</h1>
+    <p id="songSub" class="mute">Anzeige für iPad und iPhone</p>
+  </div>
+  <span id="state" class="pill">Verbinde …</span>
+</header>
+<main id="main" class="sheet">
+  <div id="sheet" aria-label="Notenblatt"><p id="msg" class="mute"></p></div>
+</main>
+<footer>
+  <span id="pos">Takt –</span>
+  <span class="mute">Tippe auf eine Note, dann springt der Laptop dorthin.</span>
+</footer>
+<script type="module" src="js/viewer.js?v=94419f5"></script>
+</body>
+</html>

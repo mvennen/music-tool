@@ -4,9 +4,66 @@
 
 - **Lernen:** wartet, bis du die richtigen Tasten drückst.
 - **Spielen:** läuft im eingestellten Tempo weiter und zählt Treffer.
-- **Fußschalter** (Buchse „Sustain“), Pfeil links oder Rewind am Keyboard: einen Takt zurück.
+- **Melodie, Bass oder beides:** Die Auswahl „Melodie (rechts) / Beide / Bass (links)“ legt fest, was du übst. Mit „Andere Hand mitspielen“ (an/aus) spielt der Computer die andere Hand über den gewählten Ton, z. B. GarageBand: beim Spielen im Tempo, beim Lernen ab deinem Anschlag bis zum nächsten Schritt im eingestellten Tempo wie beim Anhören (optional „Begleitung folgt meinem Tempo“: passt sich deinem Spieltempo an, nie schneller als eingestellt), leicht gebunden (legato), mit Betonung auf den Zählzeiten und leicht schwankender Lautstärke wie von Hand. Am SL wechselst du mit Track ◀/▶.
+- **Zieltempo:** Pro Lied stellst du unter „Ziel … BPM“ das Tempo ein, das du erreichen willst. Die Vorgabe kommt aus dem Lied (Tempozahl oder Tempowort wie Moderato). Der Regler „Tempo“ ist dein Übungstempo in Prozent davon, daneben steht das tatsächliche Tempo. Tempowechsel im Lied werden mitgerechnet.
+- **Bögen und Dynamik:** Lieder können Binde- und Haltebögen sowie Dynamik (pp … ff, Crescendo/Diminuendo) enthalten. Das Notenblatt zeigt sie, und die Begleitung spielt entsprechend leiser oder lauter.
+- **Tasten-LEDs beim Lernen mit Begleitung:** Nach deinem Anschlag leuchtet der Ton, solange er klingen soll. Die nächsten Tasten leuchten erst, wenn die Begleitung dort angekommen ist.
+- **Pedale:** In den Einstellungen wählbar, was das Pedal in der Buchse „Sustain“ und in der Buchse „Footswitch“ tut: Takt zurück, zum Anfang, Start/Stopp, Haltepedal (der Spieler ignoriert es) oder nichts. Die Footswitch-Buchse wird einmal angelernt.
+- Tasten am Keyboard: Zurück = Takt zurück, Vor = Takt vor, Stop = anhalten bzw. zum Anfang, Play = Spielen/Anhören starten, Loop = Modus wechseln. Pfeil links: Takt zurück.
+- **Zum Anfang:** Knopf, Pos1 oder zweimal Stop am Keyboard (Stop, wenn es schon steht).
+- **Sprungmarken:** Knopf „Marke“ oder Taste M setzt bzw. entfernt eine Marke am aktuellen Takt. Über die Auswahl daneben springst du hin, ein Pedal kann „Zur Marke davor“: einmal treten = zurück zur letzten Marke, zweimal schnell = zur Marke davor. Marken werden mit dem Lied in „Meine Lieder“ gespeichert.
+- **Pads am SL:** Die 16 Pads sind Speicherplätze für Sprungmarken (keine Töne). Länger als 3 Sekunden halten speichert den aktuellen Takt auf dem Pad, kurz drücken springt hin. Belegte Pads leuchten, das Pad des aktuellen Abschnitts hell. Mit den Pfeiltasten links neben den Pads wechselst du zwischen 8 Bänken (128 Plätze). Die Pads werden mit dem Lied gespeichert.
+- **Versionen:** Lädst du ein Lied mit gleichem Titel, aber anderem Inhalt, wird es eine neue Version. Unter „Details und Versionen“ wählst du die aktive oder löschst alte. Marken, Buch und Erfolge gehören zum Lied und bleiben.
+- **Liederbuch sichern:** „Liederbuch herunterladen“ speichert alle Lieder mit Versionen, Marken, Bücher mit Covern und Erfolge in einer ZIP-Datei (`liederbuch-Datum.zip`: `liederbuch.json` mit Büchern, Marken, Erfolgen und je Liedversion ein Liedpaket `.mxl`). Ältere `.json.gz`-Dateien lassen sich weiter einlesen. „Liederbuch einlesen“ führt so eine Datei mit dem Vorhandenen zusammen, z. B. auf einem anderen Rechner.
+- **Bücher:** In „Meine Lieder“ wählst du neben jedem Lied ein Buch aus oder legst dort gleich ein neues an. Jedes Buch hat Name, Infos (z. B. Autor, Verlag, Notizen) und optional ein Cover-Bild. Die Liste ist nach Büchern gruppiert, „Details“ zeigt pro Lied Takte, Länge, Noten, Stufen, wie oft gespielt, beste Trefferquote, Übungszeit und Marken.
+- **iPad/iPhone:** „iPad koppeln“ zeigt einen QR-Code. Mit der Kamera scannen, dann erscheint dasselbe Notenblatt auf dem iPad oder iPhone und läuft live mit (Stufe, Tonart, Position). Tippen auf eine Note dort springt am Laptop hin. Die Verbindung vermittelt der kostenlose PeerJS-Dienst, die Noten laufen direkt zwischen den Geräten (WebRTC).
+- **Fingersätze:** werden für das ganze Lied optimiert (Daumen-Untersatz, Übersetzen, Spreizungen, schwarze Tasten). Fingersätze aus der Lied-Datei haben Vorrang.
+- Fehlt ein Ton, der zusammen mit anderen angeschlagen werden soll (Akkord), blinkt seine Tasten-LED.
 - Die nächsten Noten leuchten auf der Bildschirm-Klaviatur, auf den Tasten-LEDs (wenn das Keyboard im InControl-Modus ist) und das Display zeigt Titel und Takt.
-- Lieder als `.json` (eigenes Format, siehe `songs/`) oder unkomprimiertes MusicXML (`.musicxml`/`.xml`).
+- **Notenblatt oder Notenbahn** (umschaltbar): Im Notenblatt läuft ein Cursor mit, die Noten zum Anschlagen sind blau (rechts) bzw. grün (links).
+- **Stufen-Slider:** Lieder bringen bis zu 5 vorab berechnete Stufen mit (1 Melodie, 2 Melodie + Bass, 3 Melodie + Akkorde, 4 Leichte Begleitung, 5 Original). Beim Wechsel (auch mit ↑/↓) bleibt man im selben Takt.
+- **Tonart:** Neben dem Original bietet der Spieler jede Tonart an, die auf die 61 Tasten passt, die leichteren (weniger schwarze Tasten) zuerst, und transponiert selbst.
+- **Lage:** beide Hände oder eine Hand eine Oktave höher oder tiefer, Hände näher zusammen oder weiter auseinander. Angeboten wird nur, was auf die Tasten passt.
+- **Anhören:** spielt das Lied im eingestellten Tempo vor. Beim **Spielen** erklingt die Hand, die du gerade nicht spielst, als Begleitung.
+- **Ton:** im Browser oder als MIDI an einen anderen Ausgang. Am Mac geht das über den IAC-Treiber: Audio-MIDI-Setup öffnen, Fenster › MIDI-Studio einblenden, IAC-Treiber doppelklicken, „Gerät ist online“ ankreuzen. GarageBand empfängt den IAC-Bus dann automatisch und spielt die Noten mit dem gewählten Instrument.
+- **Klick auf eine Note** im Notenblatt: ab dort geht es weiter.
+- **Meine Lieder:** Jedes geöffnete Lied bleibt im Browser gespeichert (IndexedDB) und lässt sich dort wieder öffnen oder löschen. Ein Lied mit gleichem Titel wird eine neue Version (siehe Versionen).
+- Lieder als Liedpaket `.mxl` (siehe unten), als älteres `.json` (siehe `songs/`) oder als MusicXML (`.musicxml`/`.xml`, auch fremde `.mxl`). In „Meine Lieder“ lädt „Herunterladen“ ein Lied als `.mxl`.
+
+## Liedpaket (.mxl, Version 3)
+
+Ein Liedpaket ist ein MusicXML-Container (ZIP, wie `.mxl`), den auch MuseScore & Co. öffnen: sie zeigen die Originalstufe.
+
+```
+mimetype                       application/vnd.recordare.musicxml (unkomprimiert, zuerst)
+META-INF/container.xml         rootfiles: Original zuerst, dann Stufen 1–4
+stufen/stufe-5-original.musicxml
+stufen/stufe-1-melodie.musicxml …
+musiktool.json                 Titel, Übersetzung, Tempo, Marken, Stufen-Namen und -Dateien
+Thumbnails/thumbnail.png       Vorschau der ersten Seite
+cover.jpg, bilder/…            optional: Cover, Fotos der Vorlage
+```
+
+`python3 tools/liedpaket.py --mxl lied.json lied.mxl [vorschau.png] [bilder…]` wandelt ein JSON-Lied in ein Paket.
+
+## Liedformat (JSON, Version 2)
+
+```json
+{
+  "format": "musiktool-lied", "version": 2,
+  "title": "Deutscher Titel", "titleOriginal": "Originaltitel", "composer": "…", "source": "…", "bpm": 90,
+  "levels": [
+    { "level": 1, "name": "Melodie", "description": "…", "musicxml": "<?xml …?><score-partwise>…</score-partwise>" },
+    …
+    { "level": 5, "name": "Original", "description": "So wie im Buch.", "musicxml": "…" }
+  ]
+}
+```
+
+Jede Stufe ist eine vollständige MusicXML-Partitur (ein Klavier-Part mit zwei Systemen, Akkordsymbole als `<harmony>`).
+Alle Stufen müssen dieselbe Taktanzahl haben, sonst zeigt der Spieler eine Warnung.
+Der Spieler liest daraus auch Tempo (`<sound tempo>` oder Tempowörter wie Moderato, Tempowechsel inklusive), Dynamik (`<dynamics>`, `<wedge>`) sowie Bögen (`<slur>`, `<tie>`). Beim Scan sollen Bögen und Dynamik aus den Noten übernommen werden; fehlen sie im Buch, schlägt die KI eine passende Dynamik vor.
+`tools/liedpaket.py` baut daraus das Beispiellied.
 
 Noten einscannen und vereinfachen passiert im Claude-Artefakt; der Austausch läuft später über Google Drive.
 Fotos und Noten aus Büchern gehören nicht in dieses Repository.

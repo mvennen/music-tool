@@ -1,8 +1,9 @@
-:root{color-scheme:light dark;--bg:light-dark(#f4f5fb,#0b1433);--panel:light-dark(#fff,#131f4a);--ink:light-dark(#0b1433,#eef1ff);--mute:light-dark(#55608a,#9aa6d6);--line:light-dark(#d9ddef,#26346b);
+:root{color-scheme:light dark;--warn:#e8452c;--bg:light-dark(#f4f5fb,#0b1433);--panel:light-dark(#fff,#131f4a);--ink:light-dark(#0b1433,#eef1ff);--mute:light-dark(#55608a,#9aa6d6);--line:light-dark(#d9ddef,#26346b);
 --acc:#4fc1c6;--right:#3b7bf0;--left:#2fae6b;--right-hold:#a9c4f7;--left-hold:#a3dcbc;--wrong:#e8452c;--pressed:#f7e463;--now:#f7e463;--roll:#0b1433;--grid:#1f2c5c;--grid-ink:#6f7cb3}
 *{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
 html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Red Hat Text",system-ui,sans-serif;display:grid;grid-template-rows:auto auto 1fr auto}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Red Hat Text",system-ui,sans-serif;display:grid;grid-template-rows:auto auto auto 1fr auto}
 header,.controls,footer{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding:12px 16px}
 header{justify-content:space-between}
 h1{font:800 32px/1.05 "Red Hat Display",sans-serif;margin:0}
@@ -19,8 +20,18 @@ button:focus-visible,.btn:focus-within{outline:3px solid var(--acc);outline-offs
 .pill.ok{border-color:#2fae6b;color:#2fae6b}
 .tempo{display:flex;gap:8px;align-items:center}
 input[type=range]{width:140px;accent-color:var(--acc)}
-main{min-height:320px;padding:0 0 0}
-#roll{width:100%;height:100%;display:block}
+main{min-height:320px;display:flex;flex-direction:column;overflow:hidden}
+#roll{width:100%;flex:1 1 auto;min-height:0;display:block}
+#sheet{display:none;flex:1 1 auto;min-height:0;overflow:auto;background:#fff;color:#0b1433;padding:8px 12px}
+main.sheet #sheet{display:block}
+main.sheet #roll{flex:0 0 96px}
+body.app main.sheet #roll{flex:0 0 112px}
+#sheetMsg{padding:24px;margin:0}
+.controls + .controls{padding-top:0}
+.level,.keysel{display:flex;gap:8px;align-items:center}
+.level input[type=range]{width:180px}
+#levelName{min-width:11ch}
+.warn{color:#c2410c;font-size:14px}
 footer{border-top:1px solid var(--line);font-size:15px}
 #stats{font-weight:600}
 dialog{border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--ink);padding:20px;width:min(560px,92vw)}
@@ -32,3 +43,97 @@ dialog .row{margin-top:12px}
 .list{list-style:none;padding:0;margin:8px 0;max-height:60vh;overflow:auto}
 .list li{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 .list li span{display:block;font-size:14px}
+#version{margin-left:auto;font-size:13px}
+.list li.book{border-bottom:2px solid var(--line);padding-top:16px}
+.list details{margin-top:4px;font-size:14px}
+.list details summary{cursor:pointer;color:var(--muted,#667)}
+.list .bookset{display:flex;gap:8px;align-items:center;margin:6px 0}
+#markBtn.on{border-color:#4fc1c6}
+/* Anzeige auf iPad/iPhone */
+body.remote{grid-template-rows:auto 1fr auto}
+body.remote main{min-height:0}
+body.remote #msg{padding:24px;margin:0}
+#qr{background:#fff;padding:12px;border-radius:8px;display:inline-block;line-height:0}
+#qr svg{width:240px;height:240px}
+#linkUrl{word-break:break-all;font-size:13px}
+#linkBtn.on{border-color:#2fae6b;color:#2fae6b}
+/* Bücher */
+.list li.book{display:flex;gap:12px;align-items:center}
+.list li.book > div{flex:1}
+.list .cover{width:48px;height:64px;object-fit:cover;border-radius:4px;border:1px solid var(--line);flex:0 0 48px;display:flex;align-items:center;justify-content:center;font-size:24px}
+.list .cover.none{background:var(--panel)}
+.list li.book:has(> .cover.none:empty) .cover{border:none;background:none}
+#bookDlg textarea{width:100%;font:inherit;box-sizing:border-box}
+#bookDlg label{display:block;margin:8px 0}
+#bookDlg input#bookName{width:100%;box-sizing:border-box}
+.coverbox{display:flex;gap:12px;align-items:center;margin:8px 0}
+#coverPrev img{max-width:120px;max-height:160px;border-radius:4px;border:1px solid var(--line);display:block}
+label.check{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
+#targetBpm{width:4.5em;font:inherit;padding:6px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+button.small{min-height:32px;padding:4px 10px;font-size:14px}
+.list ul.versions{list-style:none;padding:0;margin:8px 0 0;font-size:14px}
+.list ul.versions li{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:4px 0;border:none}
+.list ul.versions li.on span{font-weight:600}
+
+/* ---------- Spieler: Kopfzeile, Notenfläche + Seitenleiste, Übungsleiste ---------- */
+body.app{grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden}
+body.app header{padding:8px 16px;gap:8px 12px;border-bottom:1px solid var(--line);background:var(--panel)}
+body.app h1{font-size:24px}
+body.app header .title{display:flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap;flex:1}
+body.app header .title p{margin:0;font-size:15px}
+body.app header .row{gap:8px}
+body.app header button,body.app header .btn{min-height:40px;padding:6px 12px;gap:6px}
+svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+button.icon{min-width:40px;justify-content:center;padding:6px 10px}
+#panelBtn[aria-pressed=true]{border-color:var(--acc)}
+.pill.dot{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.pill.dot::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--warn)}
+.pill.dot.ok::before{background:#2fae6b}
+.menu{position:relative}
+#menu{position:absolute;right:0;top:46px;z-index:20;display:flex;flex-direction:column;gap:2px;min-width:240px;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px #0b143340}
+#menu[hidden]{display:none}
+#menu button,#menu .btn{border:0;background:none;justify-content:flex-start;width:100%;min-height:40px}
+#menu button:hover,#menu .btn:hover{background:var(--bg)}
+#menu hr{border:0;border-top:1px solid var(--line);margin:4px 0;width:100%}
+#menu #version{margin:6px 10px 2px;font-size:13px}
+body.app main{display:grid;grid-template-columns:minmax(0,1fr) auto;min-height:0;overflow:hidden}
+#stage{display:flex;flex-direction:column;min-height:0;min-width:0}
+body.app #sheet{padding:8px 12px 0}
+#panel{width:300px;border-left:1px solid var(--line);background:var(--panel);overflow:auto;padding:14px 16px;display:flex;flex-direction:column;gap:14px}
+#panel[hidden]{display:none}
+#panel h2{font:700 17px "Red Hat Display",sans-serif;margin:0;display:flex;justify-content:space-between;align-items:center}
+#panel .field{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--mute)}
+#panel .field b{color:var(--ink);font-size:15px;min-width:0}
+#panel select{width:100%;color:var(--ink)}
+#panel input[type=range]{width:100%}
+#panel .seg{align-self:flex-start}
+#panel .seg button{min-height:40px}
+#panel hr{border:0;border-top:1px solid var(--line);margin:0;width:100%}
+#panel label.check{font-size:15px;color:var(--ink);align-items:flex-start}
+#panel label.check input{margin-top:4px}
+#panel p.small{font-size:13px;margin:0}
+footer.bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;padding:10px 16px;background:var(--panel);border-top:1px solid var(--line);font-size:16px}
+.bar .seg button{min-height:42px;padding:6px 12px}
+.bar .seg.hands button.on[data-hands=L]{background:var(--left);color:#fff}
+.bar .seg.hands button.on[data-hands=R]{background:var(--right);color:#fff}
+.bar .seg.hands button.on[data-hands=RL]{background:linear-gradient(90deg,var(--left) 50%,var(--right) 50%);color:#fff}
+.tp{display:inline-flex;align-items:center;gap:6px}
+button.round{width:42px;height:42px;min-height:0;padding:0;border-radius:50%;justify-content:center}
+button.round.big{width:54px;height:54px;background:var(--acc);border-color:var(--acc);color:#0b1433}
+button.round.big svg{width:26px;height:26px;fill:currentColor}
+.pos{display:flex;flex-direction:column;line-height:1.1;min-width:7.5em}
+.pos b{font:800 24px "Red Hat Display",sans-serif}
+.pos span{font-size:13px;color:var(--mute)}
+.bar .tempo{font-size:14px;color:var(--mute)}
+.bar .tempo input{width:96px}
+.bar .tempo b{color:var(--ink);font-size:15px;min-width:10ch}
+.marks{display:inline-flex;gap:6px;align-items:center}
+#markSel{max-width:150px}
+#markBtn.on{background:var(--acc);border-color:var(--acc);color:#0b1433}
+table.keys{border-collapse:collapse;width:100%;font-size:15px}
+table.keys td{padding:6px 4px;border-bottom:1px solid var(--line);vertical-align:top}
+table.keys td:first-child{white-space:nowrap;font-weight:600;padding-right:12px}
+body.app main{position:relative}
+@media (max-width:900px){#panel{position:absolute;right:0;top:0;bottom:0;z-index:15;box-shadow:-8px 0 24px #0b143340}}
+@media (max-width:1100px){body.app header .title p{display:none}body.app h1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}body.app header .title{flex-wrap:nowrap;min-width:6em}}
+@media (max-width:760px){#panelBtn{font-size:0;gap:0}#songsBtn{font-size:0;gap:0}}

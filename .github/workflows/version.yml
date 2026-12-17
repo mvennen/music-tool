@@ -1,0 +1,22 @@
+# Schreibt nach jedem Push die Version (Commit-Hash, Datum, Uhrzeit) in version.json.
+# Die Seite zeigt sie unten an, so sieht man nach dem Neuladen, welcher Stand online ist.
+name: Version
+on:
+  push:
+    branches: [claude/project-thread-oiphdm]
+    paths-ignore: [version.json]  # Pushes der Action selbst lösen ohnehin nichts aus
+permissions:
+  contents: write
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: version.json schreiben
+        run: |
+          python3 tools/version.py "$(git rev-parse --short HEAD)" "$(git log -1 --format=%cI HEAD)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add version.json index.html remote.html
+          git commit -m "Version $(git rev-parse --short HEAD)" || exit 0
+          git push

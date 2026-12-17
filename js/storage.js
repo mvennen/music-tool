@@ -1,4 +1,4 @@
-// Speichert Einstellungen, Erfolge und zuletzt geöffnete Lieder im Browser (localStorage)
+// Speichert Einstellungen und Erfolge im Browser (localStorage), Lieder in IndexedDB
 const KEY = 'musiktool:v1:';
 
 function read(name, fallback) {
@@ -15,6 +15,12 @@ export const DEFAULT_SETTINGS = {
   hands: 'RL',
   tempo: 0.7,
   lastSong: null,
+  view: 'sheet',  // 'sheet' = Notenblatt, 'roll' = Notenbahn
+  pedalSustain: 'back', // Pedal in der Sustain-Buchse (CC64): 'back', 'start', 'play', 'sustain' oder 'off'
+  pedalFoot: 'start',    // Pedal in der Footswitch-Buchse
+  footCC: null,          // CC-Nummer der Footswitch-Buchse, wird angelernt
+  followPace: false,     // Begleitung beim Lernen an das eigene Spieltempo anpassen (sonst eingestelltes Tempo)
+  accomp: true,          // Die Hand, die man nicht übt, spielt der Computer mit (Spielen und Lernen)
 };
 
 export const settings = {
@@ -34,11 +40,202 @@ export const progress = {
 };
 
 // Lieder, die aus Dateien geöffnet wurden, bleiben verfügbar
+// Lieder liegen in IndexedDB, weil ein Lied mit Notenblatt schnell mehrere hundert KB groß ist
+// (localStorage hat nur etwa 5 MB). Einträge: {title, pkg, added, opened}.
+const DB_NAME = 'musiktool', STORE = 'songs', BOOKS = 'books';
+let dbPromise = null;
+function db() {
+  dbPromise ??= new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 2);
+    req.onupgradeneeded = () => {
+      const d = req.result;
+      if (!d.objectStoreNames.contains(STORE)) d.createObjectStore(STORE, { keyPath: 'title' });
+      // Bücher: {name, info, cover (Bild als data-URL), added}
+      if (!d.objectStoreNames.contains(BOOKS)) d.createObjectStore(BOOKS, { keyPath: 'name' });
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  }).then(async d => { await migrate(d); return d; });
+  return dbPromise;
+}
+function tx(d, mode, fn, store = STORE) {
+  return new Promise((resolve, reject) => {
+    const t = d.transaction(store, mode);
+    const req = fn(t.objectStore(store));
+    t.oncomplete = () => resolve(req?.result);
+    t.onerror = () => reject(t.error);
+    t.onabort = () => reject(t.error || new Error('Speichern abgebrochen (Speicher voll?)'));
+  });
+}
+// Frühere Versionen haben Lieder im localStorage abgelegt: einmal umziehen
+async function migrate(d) {
+  const old = read('library', null);
+  if (!old) return;
+  const now = new Date().toISOString();
+  for (const [title, pkg] of Object.entries(old)) {
+    await tx(d, 'readwrite', st => st.put({ title, pkg, added: now, opened: now }));
+  }
+  localStorage.removeItem(KEY + 'library');
+}
+
+// Ältere Einträge hatten nur ein Paket: als Version 1 ansehen
+function withVersions(e) {
+  if (!e) return null;
+  if (e.versions?.length) return e;
+  return { ...e, versions: [{ id: 1, pkg: e.pkg, added: e.added }], active: 1 };
+}
+
 export const library = {
-  all() { return read('library', {}); },
-  put(song) { const all = this.all(); all[song.title] = song; write('library', all); },
-  get(title) { return this.all()[title] || null; },
-  remove(title) { const all = this.all(); delete all[title]; write('library', all); },
+  async all() {
+    const list = await tx(await db(), 'readonly', st => st.getAll());
+    return (list || []).map(withVersions).sort((a, b) => (b.opened || '').localeCompare(a.opened || ''));
+  },
+  async get(title) { return (await tx(await db(), 'readonly', st => st.get(title)))?.pkg || null; },
+  // Neues Lied speichern. Gibt es den Titel schon mit anderem Inhalt, wird es eine neue Version und aktiv;
+  // Marken, Buch und Statistik bleiben am Lied. Gibt ein Objekt {version, isNew} zurück.
+  async put(pkg) {
+    const d = await db();
+    const old = withVersions(await tx(d, 'readonly', st => st.get(pkg.title)));
+    const now = new Date().toISOString();
+    const json = JSON.stringify(pkg);
+    const same = old?.versions.find(v => JSON.stringify(v.pkg) === json);
+    const versions = old ? [...old.versions] : [];
+    let v = same;
+    if (!v) { v = { id: versions.reduce((m, x) => Math.max(m, x.id), 0) + 1, pkg, added: now }; versions.push(v); }
+    await tx(d, 'readwrite', st => st.put({ ...old, title: pkg.title, pkg: v.pkg, versions, active: v.id, added: old?.added || now, opened: now }));
+    return { version: v.id, isNew: !same, count: versions.length };
+  },
+  // Aktive Version wählen
+  async setActive(title, id) {
+    const d = await db();
+    const e = withVersions(await tx(d, 'readonly', st => st.get(title)));
+    const v = e?.versions.find(x => x.id === id);
+    if (!v) return null;
+    await tx(d, 'readwrite', st => st.put({ ...e, pkg: v.pkg, active: id }));
+    return v.pkg;
+  },
+  // Version löschen (nicht die aktive)
+  async removeVersion(title, id) {
+    const d = await db();
+    const e = withVersions(await tx(d, 'readonly', st => st.get(title)));
+    if (!e || e.active === id || e.versions.length < 2) return;
+    await tx(d, 'readwrite', st => st.put({ ...e, versions: e.versions.filter(x => x.id !== id) }));
+  },
+  // Notiz zu einer Version (z. B. „Scan vom 16.12., Bögen korrigiert“)
+  async noteVersion(title, id, note) {
+    const d = await db();
+    const e = withVersions(await tx(d, 'readonly', st => st.get(title)));
+    if (!e) return;
+    await tx(d, 'readwrite', st => st.put({ ...e, versions: e.versions.map(x => (x.id === id ? { ...x, note } : x)) }));
+  },
+  async entry(title) { return withVersions(await tx(await db(), 'readonly', st => st.get(title))); },
+  // Zusatzangaben zum Lied (marks, book) speichern; gibt es das Lied noch nicht in der Ablage, wird pkg mit abgelegt
+  async setMeta(title, patch, pkg = null) {
+    const d = await db();
+    const e = await tx(d, 'readonly', st => st.get(title));
+    if (!e && !pkg) return;
+    const now = new Date().toISOString();
+    await tx(d, 'readwrite', st => st.put({ ...(e || { title, pkg, added: now, opened: now }), ...patch }));
+  },
+  async touch(title) {
+    const d = await db();
+    const e = await tx(d, 'readonly', st => st.get(title));
+    if (e) await tx(d, 'readwrite', st => st.put({ ...e, opened: new Date().toISOString() }));
+  },
+  async remove(title) { await tx(await db(), 'readwrite', st => st.delete(title)); },
+};
+
+async function moveSongs(d, from, to) {
+  const songs = (await tx(d, 'readonly', st => st.getAll())) || [];
+  for (const e of songs) if (e.book === from) await tx(d, 'readwrite', st => st.put({ ...e, book: to }));
+}
+// Bücher mit Infos und Cover. Ein Lied gehört über sein Feld book (Name des Buchs) dazu.
+export const bookShelf = {
+  async all() {
+    const d = await db();
+    const books = (await tx(d, 'readonly', st => st.getAll(), BOOKS)) || [];
+    // Bücher, die nur über Lieder bekannt sind (ältere Versionen), ebenfalls zeigen
+    const songs = (await tx(d, 'readonly', st => st.getAll())) || [];
+    const names = new Set(books.map(b => b.name));
+    for (const e of songs) if (e.book && !names.has(e.book)) { names.add(e.book); books.push({ name: e.book }); }
+    return books.sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  },
+  async get(name) { return (await tx(await db(), 'readonly', st => st.get(name), BOOKS)) || null; },
+  // Speichern; oldName: bisheriger Name beim Umbenennen (die Lieder ziehen mit um)
+  async save(book, oldName = null) {
+    const d = await db();
+    const prev = oldName ? await tx(d, 'readonly', st => st.get(oldName), BOOKS) : null;
+    await tx(d, 'readwrite', st => st.put({ added: prev?.added || new Date().toISOString(), ...book }), BOOKS);
+    if (oldName && oldName !== book.name) {
+      await tx(d, 'readwrite', st => st.delete(oldName), BOOKS);
+      await moveSongs(d, oldName, book.name);
+    }
+  },
+  // Buch löschen: die Lieder bleiben, nur ohne Buch
+  async remove(name) {
+    const d = await db();
+    await tx(d, 'readwrite', st => st.delete(name), BOOKS);
+    await moveSongs(d, name, null);
+  },
+};
+
+// ---------- Ganzes Liederbuch als Datei: Lieder mit allen Versionen, Marken, Bücher mit Cover, Erfolge, Einstellungen je Lied ----------
+export async function exportAll() {
+  const d = await db();
+  const songs = ((await tx(d, 'readonly', st => st.getAll())) || []).map(withVersions);
+  const books = (await tx(d, 'readonly', st => st.getAll(), BOOKS)) || [];
+  return { format: 'musiktool-liederbuch', version: 1, exported: new Date().toISOString(),
+    songs, books, progress: read('progress', {}), songPrefs: read('songPrefs', {}) };
+}
+
+// Einlesen und mit dem Vorhandenen zusammenführen: nichts geht verloren. Versionen werden nach Inhalt
+// zusammengelegt, Marken/Pads/Buch nur übernommen, wo hier noch nichts steht. Gibt eine kurze Zählung zurück.
+export async function importAll(data) {
+  if (data?.format !== 'musiktool-liederbuch') throw new Error('Das ist keine Liederbuch-Datei des Musik Tools.');
+  const d = await db();
+  let songsNew = 0, versionsNew = 0, booksNew = 0;
+  for (const raw of data.songs || []) {
+    const inc = withVersions(raw);
+    if (!inc?.title) continue;
+    const here = withVersions(await tx(d, 'readonly', st => st.get(inc.title)));
+    if (!here) { await tx(d, 'readwrite', st => st.put(inc)); songsNew++; versionsNew += inc.versions.length; continue; }
+    const versions = [...here.versions];
+    let next = versions.reduce((m, x) => Math.max(m, x.id), 0) + 1;
+    // gleicher Inhalt = gleiche Stufen (Noten), egal ob aus JSON oder Liedpaket gelesen
+    const same = p => (p?.levels?.length ? p.levels.map(l => l.level + ':' + l.musicxml).join('\u0000') : JSON.stringify(p));
+    for (const v of inc.versions) {
+      const json = same(v.pkg);
+      if (versions.some(x => same(x.pkg) === json)) continue;
+      versions.push({ ...v, id: next++ }); versionsNew++;
+    }
+    await tx(d, 'readwrite', st => st.put({
+      ...inc, ...here, versions,
+      marks: here.marks?.length ? here.marks : inc.marks, pads: here.pads && Object.keys(here.pads).length ? here.pads : inc.pads,
+      book: here.book || inc.book || null,
+    }));
+  }
+  for (const b of data.books || []) {
+    if (!b?.name) continue;
+    const here = await tx(d, 'readonly', st => st.get(b.name), BOOKS);
+    if (!here) { await tx(d, 'readwrite', st => st.put(b), BOOKS); booksNew++; }
+    else await tx(d, 'readwrite', st => st.put({ ...b, ...here, info: here.info || b.info, cover: here.cover || b.cover }), BOOKS);
+  }
+  const prog = read('progress', {});
+  for (const [t, runs] of Object.entries(data.progress || {})) {
+    const have = new Set((prog[t] || []).map(r => r.date));
+    prog[t] = [...(prog[t] || []), ...runs.filter(r => !have.has(r.date))].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  }
+  write('progress', prog);
+  const prefs = read('songPrefs', {});
+  for (const [t, p] of Object.entries(data.songPrefs || {})) prefs[t] = { ...p, ...prefs[t] };
+  write('songPrefs', prefs);
+  return { songsNew, versionsNew, booksNew };
+}
+
+// Gewählte Stufe und Tonart je Lied
+export const songPrefs = {
+  get(title) { return read('songPrefs', {})[title] || null; },
+  set(title, patch) { const all = read('songPrefs', {}); all[title] = { ...all[title], ...patch }; write('songPrefs', all); },
 };
 
 export function accuracy(r) {

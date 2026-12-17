@@ -6,45 +6,94 @@
 <title>Musik Tool – Spieler</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700;800&family=Red+Hat+Text:wght@400;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/app.css">
+<!-- version:start -->
+<meta name="version" content="94419f5" data-date="2026-12-17T08:57:13+01:00">
+<script type="importmap">{"imports": {"./js/app.js": "./js/app.js?v=94419f5", "./js/fingering.js": "./js/fingering.js?v=94419f5", "./js/link.js": "./js/link.js?v=94419f5", "./js/midi.js": "./js/midi.js?v=94419f5", "./js/player.js": "./js/player.js?v=94419f5", "./js/preview.js": "./js/preview.js?v=94419f5", "./js/sheet.js": "./js/sheet.js?v=94419f5", "./js/song.js": "./js/song.js?v=94419f5", "./js/songfile.js": "./js/songfile.js?v=94419f5", "./js/sound.js": "./js/sound.js?v=94419f5", "./js/storage.js": "./js/storage.js?v=94419f5", "./js/transpose.js": "./js/transpose.js?v=94419f5", "./js/view.js": "./js/view.js?v=94419f5", "./js/viewer.js": "./js/viewer.js?v=94419f5", "./js/zip.js": "./js/zip.js?v=94419f5"}}</script>
+<!-- version:end -->
+<link rel="stylesheet" href="css/app.css?v=94419f5">
+<script src="vendor/osmd/opensheetmusicdisplay.min.js?v=94419f5" defer></script>
+<script src="vendor/peerjs/peerjs.min.js?v=94419f5" defer></script>
+<script src="vendor/qrcode/qrcode.js?v=94419f5" defer></script>
 </head>
-<body>
+<body class="app">
 <header>
   <div class="title">
     <h1 id="songTitle">Musik Tool</h1>
     <p id="songSub" class="mute">Lade ein Lied oder nimm das Beispiel.</p>
+    <p id="songWarn" class="warn" hidden></p>
   </div>
   <div class="row">
     <button id="connect" class="pri">Keyboard verbinden</button>
-    <label class="btn">Lied öffnen<input id="file" type="file" accept=".json,.musicxml,.xml" hidden></label>
-    <button id="demo">Beispiel</button>
-    <button id="progressBtn">Erfolge</button>
-    <button id="settingsBtn">Einstellungen</button>
-    <a class="btn" href="fm1/">🎛 FM-1 Synth</a>
-    <span id="midiState" class="pill">Kein Keyboard</span>
+    <span id="midiState" class="pill dot">Kein Keyboard</span>
+    <button id="songsBtn"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>Lieder</button>
+    <button id="panelBtn" aria-pressed="true" aria-controls="panel" title="Stufe, Tonart, Lage, Ton und Tempo dieses Lieds"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>Lied anpassen</button>
+    <button id="helpBtn" class="icon" title="Tastenkürzel und SL-Belegung" aria-label="Hilfe">?</button>
+    <div class="menu">
+      <button id="menuBtn" class="icon" aria-label="Menü" aria-expanded="false" aria-controls="menu"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      <div id="menu" hidden>
+        <label class="btn">Lied öffnen …<input id="file" type="file" accept=".mxl,.json,.musicxml,.xml" hidden></label>
+        <button id="demo">Beispiel laden</button>
+        <button id="progressBtn">Erfolge</button>
+        <button id="linkBtn" title="Noten parallel auf iPad oder iPhone anzeigen">iPad koppeln</button>
+        <hr>
+        <button id="settingsBtn">Einstellungen</button>
+        <a class="btn" href="fm1/">🎛 FM-1 Synth</a>
+        <button id="helpMenu">Tastenkürzel und SL-Belegung</button>
+        <p id="version" class="mute" title="Stand der Seite"></p>
+      </div>
+    </div>
   </div>
 </header>
 
-<section class="controls">
-  <div class="seg" role="radiogroup" aria-label="Modus">
-    <button data-mode="learn" class="on">Lernen</button><button data-mode="play">Spielen</button>
+<main id="main">
+  <div id="stage">
+    <div id="sheet" aria-label="Notenblatt"><p id="sheetMsg" class="mute"></p></div>
+    <canvas id="roll" aria-label="Notenbahn und Klaviatur"></canvas>
   </div>
-  <div class="seg" role="radiogroup" aria-label="Hände">
-    <button data-hands="R">Rechts</button><button data-hands="L">Links</button><button data-hands="RL" class="on">Beide</button>
-  </div>
-  <label class="tempo">Tempo <input id="tempo" type="range" min="0.3" max="1.2" step="0.05" value="0.7"> <b id="tempoVal">70 %</b></label>
-  <button id="play" disabled>Start</button>
-  <button id="back" title="Auch per Fußschalter oder Pfeil links">Takt zurück</button>
-</section>
-
-<main>
-  <canvas id="roll" aria-label="Notenbahn und Klaviatur"></canvas>
+  <aside id="panel" aria-label="Lied anpassen">
+    <h2>Lied anpassen <button id="panelClose" class="icon small" aria-label="Seitenleiste schließen">✕</button></h2>
+    <div class="field">Ansicht
+      <div class="seg" role="radiogroup" aria-label="Ansicht"><button data-view="sheet">Notenblatt</button><button data-view="roll">Notenbahn</button></div></div>
+    <label class="field" id="levelBox">Stufe <b id="levelName">–</b><input id="level" type="range" min="0" max="4" step="1" value="0"></label>
+    <label class="field" id="keyBox">Tonart <select id="keySel"></select></label>
+    <label class="field" id="regBox">Lage <select id="regSel"></select></label>
+    <div class="field" id="targetBox" title="Zieltempo dieses Lieds in Vierteln pro Minute (BPM). Vorgabe aus dem Lied; Tempowechsel im Lied werden mitgerechnet.">Zieltempo (BPM)
+      <span class="row"><input id="targetBpm" type="number" min="20" max="300" step="1" inputmode="numeric" aria-label="Zieltempo in BPM"> <button id="targetReset" class="small" title="Zurück auf die Vorgabe des Lieds">Vorgabe</button></span></div>
+    <hr>
+    <label class="field" title="Ton beim Anhören und für die Hand, die du gerade nicht spielst">Ton für Begleitung und Anhören <select id="soundSel"></select></label>
+    <label class="check" title="Übst du nur Melodie oder nur Bass, spielt der Computer die andere Hand mit, beim Lernen im Takt mit deinen Anschlägen">
+      <input type="checkbox" id="accomp"> Andere Hand mitspielen</label>
+    <label class="field">Lautstärke der Begleitung <b id="accompVolVal">100 %</b><input id="accompVol" type="range" min="20" max="150" step="10" value="100" title="100 % = Dynamik aus dem Lied"></label>
+    <label class="check" title="Aus: Begleitung spielt im eingestellten Tempo wie beim Anhören. An: passt sich beim Lernen deinem Spieltempo an (höchstens 2,5× langsamer)">
+      <input type="checkbox" id="followPace"> Begleitung folgt meinem Tempo (Lernen)</label>
+    <label class="check" title="Spielt die Akkordsymbole aus dem Lied leise mit, beim Lernen ab deinem Anschlag, beim Spielen im Tempo">
+      <input type="checkbox" id="chords"> Akkorde leise mitspielen</label>
+    <label class="field">Lautstärke der Akkorde <b id="chordVolVal">40</b><input id="chordVol" type="range" min="10" max="90" step="5" value="40" title="Anschlagstärke 10 (sehr leise) bis 90"></label>
+    <p id="chordInfo" class="mute small"></p>
+    <hr>
+    <p class="mute small">Stufe, Tonart, Lage und Zieltempo gelten nur für dieses Lied; Ton, Begleitung und Akkorde für alle.</p>
+  </aside>
 </main>
 
-<footer>
-  <span id="pos">Takt –</span>
-  <span id="stats"></span>
-  <span class="mute">Leertaste: Start/Stopp · ←: Takt zurück · Fußschalter: Takt zurück</span>
+<footer class="bar">
+  <div class="seg" role="radiogroup" aria-label="Modus">
+    <button data-mode="learn" class="on" title="Wartet auf dich">Lernen</button><button data-mode="play" title="Läuft im Tempo weiter">Spielen</button><button data-mode="listen">Anhören</button>
+  </div>
+  <div class="seg hands" role="radiogroup" aria-label="Was du spielst" title="Am SL: Track ◀/▶">
+    <button data-hands="L">Links</button><button data-hands="RL" class="on">Beide</button><button data-hands="R">Rechts</button>
+  </div>
+  <div class="tp">
+    <button id="start" class="round" title="Zum Anfang (Pos1, am SL: Stop 2×)" aria-label="Zum Anfang"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M18 6l-9 6 9 6z"/></svg></button>
+    <button id="back" class="round" title="Takt zurück (Fußschalter, ←, am SL: ◀◀)" aria-label="Takt zurück"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 6l-6 6 6 6M19 6l-6 6 6 6"/></svg></button>
+    <button id="play" class="round big" disabled title="Start / Stopp (Leertaste)" aria-label="Start"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="playIcon" d="M8 5l12 7-12 7z"/></svg></button>
+    <button id="fwd" class="round" title="Takt vor (→, am SL: ▶▶)" aria-label="Takt vor"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 6l6 6-6 6M5 6l6 6-6 6"/></svg></button>
+  </div>
+  <div class="pos"><b id="pos">Takt –</b><span id="stats"></span></div>
+  <label class="tempo" title="Übungstempo in Prozent vom Zieltempo">Tempo <input id="tempo" type="range" min="0.3" max="1.2" step="0.05" value="0.7"> <b id="tempoVal">70 %</b></label>
+  <div class="marks">
+    <button id="markBtn" class="icon" title="Marke am Anfang dieses Takts setzen oder entfernen (Taste M)" aria-label="Marke setzen">◆</button>
+    <select id="markSel" title="Zu einer Marke springen" aria-label="Zu Marke springen"><option value="">Marken</option></select>
+  </div>
 </footer>
 <dialog id="settingsDlg">
   <h2>Einstellungen</h2>
@@ -53,13 +102,60 @@
   <label>Tasten-LED beim Halten <select id="ledHold"></select></label>
   <div class="row"><button id="ledTest">LEDs testen</button></div>
   <p class="mute">Der Test lässt C4 und D4 (rechts, blau) sowie C3 und D3 (links, grün) kurz leuchten: jeweils erst „Anschlagen“, dann „Halten“.</p>
+  <label>Pedal in der Buchse „Sustain“ <select id="pedalSustain"></select></label>
+  <label>Pedal in der Buchse „Footswitch“ <select id="pedalFoot"></select></label>
+  <div class="row"><button id="footLearn">Footswitch erkennen</button> <span class="mute" id="footInfo"></span></div>
+  <p class="mute">„Haltepedal“: Der Spieler reagiert nicht auf das Pedal, es hält nur den Klang (in GarageBand und beim Ton über MIDI). Für die Footswitch-Buchse einmal „Footswitch erkennen“ drücken und das Pedal treten.</p>
+  <div class="row"><button id="slResync" title="Hilft, wenn nach dem Standby alle Tasten blau leuchten">Keyboard neu einrichten</button> <button id="diagCopy">Diagnose kopieren</button> <span class="mute" id="diagInfo"></span></div>
   <div class="row"><button id="clearProgress">Alle Erfolge löschen</button><button data-close class="pri">Fertig</button></div>
+</dialog>
+<dialog id="songsDlg">
+  <h2>Meine Lieder</h2>
+  <p class="mute">Jedes Lied, das du mit „Lied öffnen“ lädst, bleibt hier in diesem Browser gespeichert. Lädst du ein Lied mit gleichem Titel neu, wird es eine neue Version; unter „Details und Versionen“ wählst du die aktive. Mit der Auswahl neben einem Lied legst du es in ein Buch.</p>
+  <ul id="songList" class="list"></ul>
+  <div class="row"><label class="btn">Lied öffnen<input id="file2" type="file" accept=".mxl,.json,.musicxml,.xml" hidden></label><button id="newBook">Neues Buch</button><button data-close class="pri">Schließen</button></div>
+  <div class="row"><button id="libExport" title="Alle Lieder als Liedpakete (.mxl) mit Versionen, dazu Marken, Bücher mit Covern und Erfolge, in einer ZIP-Datei">Liederbuch herunterladen</button><label class="btn" title="Eine heruntergeladene Liederbuch-Datei einlesen; vorhandene Lieder bleiben erhalten">Liederbuch einlesen<input id="libImport" type="file" accept=".zip,.gz,.json,.mxl,application/zip,application/gzip,application/json" hidden></label><span id="libMsg" class="mute"></span></div>
+</dialog>
+<dialog id="bookDlg">
+  <h2 id="bookDlgTitle">Buch</h2>
+  <label>Name <input id="bookName" placeholder="z. B. Ghibli Piano Collection"></label>
+  <label>Infos <textarea id="bookInfo" rows="4" placeholder="Autor, Verlag, Schwierigkeit, Notizen …"></textarea></label>
+  <div class="coverbox"><div id="coverPrev"></div><div class="row"><label class="btn">Cover wählen<input id="coverFile" type="file" accept="image/*" hidden></label><button id="coverDel">Cover entfernen</button></div></div>
+  <p id="bookMsg" class="mute"></p>
+  <div class="row"><button id="bookDel">Buch löschen</button><button data-close>Abbrechen</button><button id="bookSave" class="pri">Speichern</button></div>
+</dialog>
+<dialog id="linkDlg">
+  <h2>Noten auf iPad oder iPhone</h2>
+  <p class="mute">Scanne den Code mit der Kamera des iPads oder iPhones. Dort erscheint dasselbe Notenblatt und läuft live mit. Tippst du dort auf eine Note, springt der Laptop hin. Beide Geräte sollten im selben WLAN sein.</p>
+  <div id="qr"></div>
+  <p id="linkUrl" class="mute"></p>
+  <p>Status: <b id="linkState">aus</b></p>
+  <div class="row"><button id="linkStop">Kopplung beenden</button><button id="linkRenew" title="Alte QR-Codes gelten danach nicht mehr">Neuer Code</button><button data-close class="pri">Fertig</button></div>
+</dialog>
+<dialog id="helpDlg">
+  <h2>Tastenkürzel und SL-Belegung</h2>
+  <table class="keys">
+    <tr><td>Leertaste</td><td>Start / Stopp</td></tr>
+    <tr><td>← / →</td><td>Takt zurück / vor</td></tr>
+    <tr><td>Pos1</td><td>Zum Anfang</td></tr>
+    <tr><td>↑ / ↓</td><td>Stufe höher / tiefer</td></tr>
+    <tr><td>M</td><td>Marke setzen oder entfernen</td></tr>
+    <tr><td>Fußschalter</td><td>wie in den Einstellungen gewählt, z. B. Takt zurück</td></tr>
+    <tr><td>SL ◀◀ / ▶▶</td><td>Takt zurück / vor</td></tr>
+    <tr><td>SL Play</td><td>Start / Stopp (Spielen, Anhören)</td></tr>
+    <tr><td>SL Stop</td><td>anhalten, im Stand: zum Anfang</td></tr>
+    <tr><td>SL Track ◀ / ▶</td><td>Rechts / Beide / Links</td></tr>
+    <tr><td>SL Loop</td><td>Modus wechseln</td></tr>
+    <tr><td>SL Pads</td><td>Marken: kurz = springen, 3 s halten = setzen; Pads hoch/runter = Bank</td></tr>
+    <tr><td>Klick auf Note</td><td>ab dort weiter</td></tr>
+  </table>
+  <div class="row"><button data-close class="pri">Fertig</button></div>
 </dialog>
 <dialog id="progressDlg">
   <h2>Erfolge</h2>
   <ul id="progressList" class="list"></ul>
   <div class="row"><button data-close class="pri">Schließen</button></div>
 </dialog>
-<script type="module" src="js/app.js"></script>
+<script type="module" src="js/app.js?v=94419f5"></script>
 </body>
 </html>

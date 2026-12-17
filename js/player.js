@@ -1,5 +1,5 @@
-// Lernmodus (wartet auf dich) und Spielmodus (läuft im Tempo weiter)
-import { buildSteps, measureOf, songLength } from './song.js';
+// Lernmodus (wartet auf dich), Spielmodus (läuft im Tempo weiter) und Anhören (spielt das Lied vor, ohne Wertung)
+import { buildSteps, measureOf, songLength, bpmAt } from './song.js';
 
 export class Player extends EventTarget {
   constructor() {
@@ -7,7 +7,8 @@ export class Player extends EventTarget {
     this.song = null;
     this.mode = 'learn';
     this.hands = ['R', 'L'];
-    this.tempo = 1; // Faktor auf das Liedtempo
+    this.tempo = 1; // Übungstempo: Faktor auf das Zieltempo
+    this.target = null; // Zieltempo in BPM für das Grundtempo des Lieds (null = wie im Lied)
     this.pos = 0; // aktuelle Position in Vierteln
     this.stepIndex = 0;
     this.steps = [];
@@ -34,13 +35,35 @@ export class Player extends EventTarget {
   setHands(hands) { this.hands = hands; this.rebuild(); this.seek(this.pos); }
   setMode(mode) { this.stop(); this.mode = mode; this.seek(this.pos); }
 
+  // Tatsächliches Tempo an Position t: Liedtempo (mit Tempowechseln) × Zieltempo/Grundtempo × Übungstempo
+  bpmAt(t) {
+    if (!this.song) return 90;
+    const scale = this.target ? this.target / this.song.bpm : 1;
+    return bpmAt(this.song, t) * scale * this.tempo;
+  }
+  msPerBeat(t) { return 60000 / this.bpmAt(t); }
+
   get currentStep() { return this.steps[this.stepIndex] || null; }
 
   // Noten, die jetzt angeschlagen werden müssen
   get expected() {
     if (this.mode === 'learn') return this.currentStep ? this.currentStep.notes : [];
     if (!this.song) return [];
+    if (this.mode === 'listen') return this.song.notes.filter(n => this.hands.includes(n.hand) && n.t <= this.pos && this.pos < n.t + Math.min(n.dur, 0.5));
     return this.song.notes.filter(n => this.hands.includes(n.hand) && !this.done.has(n) && n.t <= this.pos && this.pos < n.t + Math.min(n.dur, 0.5));
+  }
+
+  // Noten, die zusammen mit anderen angeschlagen werden sollen, aber fehlen: Lernen = andere Töne des
+  // Akkords sind gedrückt, diese nicht; Spielen = ein Ton mit gleicher Startzeit ist schon getroffen, dieser nicht
+  get missing() {
+    const exp = this.expected;
+    if (exp.length < 2) return [];
+    if (this.mode === 'learn') {
+      if (!exp.some(n => this.pressed.has(n.pitch))) return [];
+      return exp.filter(n => !this.pressed.has(n.pitch));
+    }
+    if (this.mode !== 'play') return [];
+    return exp.filter(n => this.song.notes.some(m => m !== n && m.t === n.t && this.done.has(m)));
   }
 
   // Noten, die schon angeschlagen sind und noch gehalten werden sollen
@@ -51,11 +74,14 @@ export class Player extends EventTarget {
   }
 
   seek(t) {
-    this.pos = Math.max(0, t);
+    const want = Math.max(0, t);
+    this.pos = want;
     this.stepIndex = this.steps.findIndex(s => s.t >= this.pos - 1e-6);
     if (this.stepIndex < 0) this.stepIndex = this.steps.length;
     if (this.mode === 'learn' && this.currentStep) this.pos = this.currentStep.t;
     this.done = new Set();
+    // Lernen: gesprungen von want bis zum ersten eigenen Schritt (dazwischen liegen evtl. Töne der anderen Hand)
+    this.dispatchEvent(new CustomEvent('seeked', { detail: { from: want, to: this.pos } }));
     this.#emit();
   }
 
@@ -65,12 +91,20 @@ export class Player extends EventTarget {
     const bpmM = this.song.beatsPerMeasure;
     let m = measureOf(this.song, this.pos);
     const atStart = this.pos - m * bpmM < 0.5;
-    if (atStart || this.mode === 'play') m = Math.max(0, m - 1);
+    if (atStart || this.mode !== 'learn') m = Math.max(0, m - 1);
     this.seek(m * bpmM);
   }
 
-  noteOn(pitch) {
+  // Ein Takt vor (Vorspul-Taste am Keyboard)
+  forward() {
     if (!this.song) return;
+    const bpmM = this.song.beatsPerMeasure;
+    const next = (measureOf(this.song, this.pos) + 1) * bpmM;
+    if (next < this.length) this.seek(next);
+  }
+
+  noteOn(pitch) {
+    if (!this.song || this.mode === 'listen') return;
     if (this.mode === 'learn') {
       const step = this.currentStep;
       if (!step) return;
@@ -81,6 +115,8 @@ export class Player extends EventTarget {
           this.stepIndex++;
           this.pressed.clear();
           this.pos = this.currentStep ? this.currentStep.t : this.length;
+          // Schritt geschafft: von step.t bis zur nächsten Position (für die Begleitung der anderen Hand)
+          this.dispatchEvent(new CustomEvent('step', { detail: { from: step.t, to: this.pos } }));
           if (!this.currentStep) this.dispatchEvent(new Event('finished'));
         }
       } else {
@@ -95,22 +131,22 @@ export class Player extends EventTarget {
     this.#emit();
   }
 
-  noteOff(pitch) { this.pressed.delete(pitch); }
+  noteOff(pitch) { if (this.pressed.delete(pitch)) this.#emit(); }
 
   play() {
-    if (this.mode !== 'play' || !this.song || this.running) return;
+    if (this.mode === 'learn' || !this.song || this.running) return;
     this.running = true;
     let last = performance.now();
     const tick = now => {
       if (!this.running) return;
-      const beats = (now - last) / 60000 * this.song.bpm * this.tempo;
+      const beats = (now - last) / 60000 * this.bpmAt(this.pos);
       last = now;
       const before = this.pos;
       this.pos += beats;
       for (const n of this.song.notes) {
-        if (this.hands.includes(n.hand) && n.t + 0.5 > before && n.t + 0.5 <= this.pos && !this.done.has(n)) this.stats.misses++;
+        if (this.mode === 'play' && this.hands.includes(n.hand) && n.t + 0.5 > before && n.t + 0.5 <= this.pos && !this.done.has(n)) this.stats.misses++;
       }
-      if (this.pos >= this.length) { this.pos = this.length; this.stop(); this.dispatchEvent(new Event('finished')); }
+      if (this.pos >= this.length) { this.pos = this.length; this.stop(); if (this.mode === 'play') this.dispatchEvent(new Event('finished')); }
       this.#emit();
       this._raf = requestAnimationFrame(tick);
     };
