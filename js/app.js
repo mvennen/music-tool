@@ -268,6 +268,8 @@ async function connectMidi() {
   }
 }
 $('connect').onclick = connectMidi;
+// Zurück am Rechner (Fenster wieder sichtbar): Keyboard neu einrichten, falls es inzwischen im Standby war
+document.addEventListener('visibilitychange', () => { if (!document.hidden) midi.resync('Fenster wieder sichtbar'); });
 window.__midi = midi; window.__player = player; // Fehlersuche in der Konsole: __midi.diag
 midi.addEventListener('ports', e => {
   const { inputs, sl, changed } = e.detail;
@@ -819,6 +821,7 @@ $('ledStrike').onchange = e => { cfg = settings.set({ ledStrike: +e.target.value
 $('ledHold').onchange = e => { cfg = settings.set({ ledHold: +e.target.value }); litKeys.clear(); previewLeds(); };
 $('ledTest').onclick = previewLeds;
 // Fehlersuche: Einstellungen, Ports und die letzten Nachrichten ans Keyboard in die Zwischenablage
+$('slResync').onclick = () => { midi.resync('von Hand'); $('diagInfo').textContent = 'neu eingerichtet'; };
 $('diagCopy').onclick = async () => {
   const outs = midi.access ? [...midi.access.outputs.values()].map(o => `${o.name} (${o.state})`) : [];
   const text = [

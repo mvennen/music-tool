@@ -2,6 +2,7 @@
 const HDR = [0xF0, 0x00, 0x20, 0x29, 0x02, 0x0A, 0x01];
 // Noten der 16 Pads im InControl-Modus: obere Reihe 96-103, untere 112-119
 export const PAD_NOTES = [96, 97, 98, 99, 100, 101, 102, 103, 112, 113, 114, 115, 116, 117, 118, 119];
+const RESYNC_AFTER_MS = 20000;
 export const PAD_LED = 38, PADS_UP_LED = 0, PADS_DOWN_LED = 1;
 
 export class Midi extends EventTarget {
@@ -65,10 +66,30 @@ export class Midi extends EventTarget {
     this.inControl = out; this.outId = out?.id ?? null;
     if (changed && out) { this._ledCache = {}; this.setLightGuide(true); this.setupScreens(); }
     this.dispatchEvent(new CustomEvent('ports', { detail: { inputs: this.ports, sl: !!out, changed } }));
+    // Meldet sich ein Port des SL neu an, ohne dass der Ausgang wechselt (z. B. nach dem Standby), trotzdem neu einrichten
+    if (!changed && out && e?.port && e.port.state === 'connected' && /sl mkiii|incontrol/i.test(e.port.name)) this.resync('Port neu angemeldet');
+  }
+
+  // Keyboard komplett neu einrichten: Lichtführung an, Displays, alle LEDs neu senden.
+  // Nötig nach dem Standby des SL: Es wacht mit ausgeschalteter Lichtführung auf (alle Tasten in der
+  // Zonenfarbe, blau), meldet sich bei Chrome aber nicht ab und wieder an.
+  resync(why) {
+    if (!this.inControl) return;
+    clearTimeout(this._resyncTimer);
+    this._resyncTimer = setTimeout(() => {
+      this.log('neu eingerichtet', why);
+      this._ledCache = {}; this._screenCache = {};
+      this.setLightGuide(true); this.setupScreens();
+      this.dispatchEvent(new CustomEvent('ports', { detail: { inputs: this.ports, sl: true, changed: true } }));
+    }, 300);
   }
 
   #onMessage(data, port) {
     const [status, a, b] = data;
+    // Erste Eingabe nach einer längeren Pause: Das SL kann inzwischen im Standby gewesen sein
+    const now = performance.now();
+    if (this._lastIn && now - this._lastIn > RESYNC_AFTER_MS) this.resync('Eingabe nach Pause');
+    this._lastIn = now;
     const type = status & 0xF0;
     const fromInControl = /incontrol/i.test(port);
     if (type === 0x90 && b > 0 && !fromInControl) {
