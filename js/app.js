@@ -808,6 +808,9 @@ async function importBook(files, say) {
   let fresh = 0;
   for (const [i, s] of songs.entries()) {
     say(`Lese „${book.name}“: Lied ${i + 1} von ${songs.length} …`);
+    // Gleicher Titel schon in einem anderen Buch (z. B. „Leise rieselt der Schnee“ in zwei Büchern): eigenes Lied mit Buchkürzel
+    const other = await library.entry(s.pkg.title);
+    if (other?.book && other.book !== book.name) s.pkg = { ...s.pkg, title: `${s.pkg.title} (${book.meta?.short || book.name})` };
     const r = await library.put(s.pkg);
     if (r.isNew) fresh++;
     await library.setMeta(s.pkg.title, { book: book.name, bookOrder: s.order });
