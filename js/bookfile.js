@@ -1,4 +1,4 @@
-// Buchpaket: ein ganzes Notenbuch in einer ZIP-Datei (siehe README „Buchpaket“).
+// Buchpaket: ein ganzes Notenbuch in einer Datei .mxlbook (ZIP) (siehe README „Buchpaket“).
 //   buch.json  {format:'musiktool-buch', version:1, title, subtitle?, author?, publisher?, number?, year?, ismn?, language?,
 //               info?, cover?: 'cover.jpg', songs:[{file:'lieder/01-….mxl', title, page?}]}
 //   cover.jpg|png  Titelbild des Buchs
@@ -11,7 +11,7 @@ const META = ['subtitle', 'author', 'publisher', 'number', 'year', 'ismn', 'lang
 const IMG = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
 const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
 const slug = s => (s || 'buch').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).toLowerCase() || 'buch';
-export const bookFileName = name => slug(name) + '.zip';
+export const bookFileName = name => slug(name) + '.mxlbook';
 
 export const isBook = files => files.has('buch.json');
 
