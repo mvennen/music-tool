@@ -64,7 +64,12 @@
       <input type="checkbox" id="accomp"> Andere Hand mitspielen</label>
     <label class="check" title="Aus: Begleitung spielt im eingestellten Tempo wie beim Anhören. An: passt sich beim Lernen deinem Spieltempo an (höchstens 2,5× langsamer)">
       <input type="checkbox" id="followPace"> Begleitung folgt meinem Tempo (Lernen)</label>
-    <p class="mute small">Diese Werte gelten nur für dieses Lied, außer Ton und Begleitung.</p>
+    <label class="check" title="Spielt die Akkordsymbole aus dem Lied leise mit, beim Lernen ab deinem Anschlag, beim Spielen im Tempo">
+      <input type="checkbox" id="chords"> Akkorde leise mitspielen</label>
+    <label class="field">Lautstärke der Akkorde <input id="chordVol" type="range" min="10" max="90" step="5" value="40"></label>
+    <p id="chordInfo" class="mute small"></p>
+    <hr>
+    <p class="mute small">Stufe, Tonart, Lage und Zieltempo gelten nur für dieses Lied; Ton, Begleitung und Akkorde für alle.</p>
   </aside>
 </main>
 

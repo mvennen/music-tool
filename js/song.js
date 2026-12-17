@@ -17,6 +17,7 @@ export function normalizeSong(raw) {
     beatsPerMeasure: raw.beatsPerMeasure || 4,
     measures: raw.measures || 0,
     keys: raw.keys || [],
+    chords: raw.chords || [], // Akkordsymbole: [{t, dur, name, pitches}]
     notes: (raw.notes || []).map(n => ({ t: +n.t, dur: +n.dur || 1, pitch: +n.pitch, hand: n.hand === 'L' ? 'L' : 'R', ...(n.finger ? { finger: +n.finger } : {}) }))
       .sort((a, b) => a.t - b.t || a.pitch - b.pitch),
   };
@@ -84,10 +85,12 @@ export function parseMusicXML(text) {
   let bpm = 0, beatsPerMeasure = 4, measures = 0;
   const tempos = []; // {t, bpm}
   const dynamics = [], wedges = [];
+  const chords = []; // Akkordsymbole (harmony) der ersten Stimme
   const addTempo = (t, v) => { if (!v || tempos.some(x => Math.abs(x.t - t) < 1e-6)) return; tempos.push({ t, bpm: v }); };
   const keys = []; // Tonarten: {t, fifths, mode}
   const open = new Map(); // gebundene Noten: pitch -> Note
 
+  let measureEnd = 0;
   parts.forEach((part, partIndex) => {
     let divisions = 1, measureStart = 0, measureLen = 4;
     const partMeasures = part.querySelectorAll(':scope > measure');
@@ -119,6 +122,9 @@ export function parseMusicXML(text) {
             if (wedge === 'crescendo' || wedge === 'diminuendo') wedges.push({ t: at, end: null, kind: wedge === 'crescendo' ? 'cresc' : 'dim' });
             else if (wedge === 'stop') { const w = [...wedges].reverse().find(x => x.end == null); if (w) w.end = at; }
           }
+        } else if (tag === 'harmony' && partIndex === 0) {
+          const c = chordOf(el);
+          if (c) chords.push({ t: measureStart + pos + (+(q(el, 'offset') || 0)) / divisions, ...c });
         } else if (tag === 'backup') {
           pos -= +q(el, 'duration') / divisions;
         } else if (tag === 'forward') {
@@ -151,12 +157,41 @@ export function parseMusicXML(text) {
       }
       measureStart += Math.max(maxPos, measure.getAttribute('implicit') === 'yes' ? maxPos : measureLen);
     }
+    measureEnd = Math.max(measureEnd, measureStart);
   });
   if (!keys.length) keys.push({ t: 0, fifths: 0, mode: 'major' });
   tempos.sort((a, b) => a.t - b.t);
   if (tempos.length && tempos[0].t > 1e-6) tempos.unshift({ t: 0, bpm: tempos[0].bpm });
   dynamics.sort((a, b) => a.t - b.t); wedges.sort((a, b) => a.t - b.t);
-  return normalizeSong({ title, composer, bpm: bpm || 90, tempos, dynamics, wedges, beatsPerMeasure, measures, keys, notes });
+  // Ein Akkord klingt bis zum nächsten, der letzte bis zum Ende des Lieds
+  chords.sort((a, b) => a.t - b.t);
+  chords.forEach((c, i) => { c.dur = Math.max(0.25, (i + 1 < chords.length ? chords[i + 1].t : measureEnd) - c.t); });
+  return normalizeSong({ title, composer, bpm: bpm || 90, tempos, dynamics, wedges, beatsPerMeasure, measures, keys, notes, chords });
+}
+
+// Akkordsymbol (MusicXML harmony) -> Töne für eine leise Begleitung, eng gesetzt um G3 bis Fis4
+const CHORD_KINDS = {
+  major: [0, 4, 7], minor: [0, 3, 7], augmented: [0, 4, 8], diminished: [0, 3, 6],
+  dominant: [0, 4, 7, 10], 'major-seventh': [0, 4, 7, 11], 'minor-seventh': [0, 3, 7, 10],
+  'diminished-seventh': [0, 3, 6, 9], 'augmented-seventh': [0, 4, 8, 10], 'half-diminished': [0, 3, 6, 10],
+  'major-minor': [0, 3, 7, 11], 'major-sixth': [0, 4, 7, 9], 'minor-sixth': [0, 3, 7, 9],
+  'dominant-ninth': [0, 4, 10, 14], 'major-ninth': [0, 4, 11, 14], 'minor-ninth': [0, 3, 10, 14],
+  'dominant-11th': [0, 5, 10, 14], 'dominant-13th': [0, 4, 10, 21], 'suspended-second': [0, 2, 7],
+  'suspended-fourth': [0, 5, 7], power: [0, 7],
+};
+function chordOf(el) {
+  const q = sel => el.querySelector(sel)?.textContent?.trim();
+  const step = q('root > root-step'); if (!step) return null;
+  const kindEl = el.querySelector('kind'), kind = kindEl?.textContent?.trim() || 'major';
+  if (kind === 'none' || kind === 'other' && !kindEl?.getAttribute('text')) return null;
+  const root = (STEP[step] + Math.round(+(q('root > root-alter') || 0)) + 12) % 12;
+  const ivs = CHORD_KINDS[kind] || CHORD_KINDS.major;
+  const pitches = [...new Set(ivs.map(i => { let p = 55 + ((root + i - 55) % 12 + 12) % 12; return p; }))].sort((a, b) => a - b);
+  const bassStep = q('bass > bass-step');
+  const bass = bassStep ? (STEP[bassStep] + Math.round(+(q('bass > bass-alter') || 0)) + 12) % 12 : root;
+  pitches.unshift(43 + ((bass - 43) % 12 + 12) % 12); // Grundton bzw. Basston darunter (G2 bis Fis3)
+  const name = NOTE_NAMES[root] + (kindEl?.getAttribute('text') || '') + (bassStep ? '/' + NOTE_NAMES[bass] : '');
+  return { name, pitches };
 }
 
 export const NOTE_NAMES = ['C', 'Cis', 'D', 'Dis', 'E', 'F', 'Fis', 'G', 'Gis', 'A', 'B', 'H'];

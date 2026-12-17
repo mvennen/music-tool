@@ -204,6 +204,7 @@ function showLevel(keepPlace) {
   sheet.load(song.xml).catch(err => { $('sheetMsg').textContent = 'Notenblatt konnte nicht angezeigt werden: ' + err.message; });
   midi.notify(song.title, lv ? `Stufe ${lv.level} ${lv.name}` : 'Bereit');
   sendSong();
+  syncChordBox();
   lastMeasure = -1;
   update();
 }
@@ -924,6 +925,34 @@ $('followPace').checked = !!cfg.followPace;
 $('followPace').onchange = e => { cfg = settings.set({ followPace: e.target.checked }); learnPace = null; };
 $('accomp').onchange = e => { cfg = settings.set({ accomp: e.target.checked }); if (!e.target.checked) clearAccomp(); };
 
+// Akkorde: Akkordsymbole im Lied leise mitspielen (Lernen und Spielen), Lautstärke einstellbar
+const chordsOn = () => !!cfg.chords && player.mode !== 'listen' && !!player.song?.chords?.length;
+$('chords').checked = !!cfg.chords;
+$('chordVol').value = cfg.chordVol ?? 40;
+$('chords').onchange = e => { cfg = settings.set({ chords: e.target.checked }); if (!e.target.checked) { clearAccomp(); sound.allOff(); } syncChordBox(); };
+$('chordVol').oninput = e => { cfg = settings.set({ chordVol: +e.target.value }); };
+function syncChordBox() {
+  const has = !!player.song?.chords?.length;
+  $('chords').disabled = !has; $('chordVol').disabled = !has || !cfg.chords;
+  $('chordInfo').textContent = has ? `${player.song.chords.length} Akkordwechsel im Lied` : 'Dieses Lied (diese Stufe) hat keine Akkordsymbole.';
+}
+function playChord(c, msPerBeat) {
+  const v = cfg.chordVol ?? 40;
+  c.pitches.forEach((p, i) => sound.play(p, c.dur * msPerBeat, Math.max(8, Math.round(v * (i ? 1 : 0.85) + (Math.random() - 0.5) * 4))));
+}
+// Akkorde, die von from bis vor to beginnen, im Rhythmus ab jetzt; withCurrent: auch den, der bei from schon klingt
+function scheduleChords(from, to, msPerBeat, withCurrent = false) {
+  if (!chordsOn()) return;
+  for (const c of player.song.chords) {
+    const starts = c.t >= from - 1e-6 && c.t < to - 1e-6;
+    const current = withCurrent && c.t < from - 1e-6 && c.t + c.dur > from + 1e-6;
+    if (!starts && !current) continue;
+    const delay = Math.max(0, (c.t - from) * msPerBeat);
+    const x = { play: () => { accompTimers = accompTimers.filter(y => y !== x); playChord(current ? { ...c, dur: c.t + c.dur - from } : c, msPerBeat); } };
+    if (delay <= 1) x.play(); else { x.id = setTimeout(x.play, delay); accompTimers.push(x); }
+  }
+}
+
 // Lernen: hat man einen Schritt geschafft, spielt der Computer die Töne der anderen Hand bis zum nächsten Schritt,
 // im eingestellten Tempo ab dem eigenen Anschlag
 let accompTimers = []; // [{id, play}]
@@ -964,11 +993,13 @@ function paceFor(from) {
 }
 player.addEventListener('step', e => {
   learnClock = null;
+  if (player.mode === 'learn' && chordsOn() && !accompOn()) { flushAccomp(); scheduleChords(e.detail.from, e.detail.to, paceFor(e.detail.from)); }
   if (player.mode !== 'learn' || !accompOn()) return;
   const ms = paceFor(e.detail.from);
   learnClock = { from: e.detail.from, to: e.detail.to, t0: performance.now(), msPerBeat: ms };
   flushAccomp();
   scheduleAccomp(e.detail.from, e.detail.to, ms);
+  scheduleChords(e.detail.from, e.detail.to, ms);
 });
 // Nach einem Sprung (z. B. zum Anfang): Töne der anderen Hand vor dem ersten eigenen Ton gleich vorspielen
 player.addEventListener('seeked', e => {
@@ -976,6 +1007,7 @@ player.addEventListener('seeked', e => {
   learnClock = null;
   learnPace = null;
   const { from, to } = e.detail;
+  if (player.mode === 'learn' && player.song) scheduleChords(to, to, player.msPerBeat(to), true);
   if (player.mode !== 'learn' || !accompOn() || !player.song || to - from < 1e-6) return;
   // nicht weiter als bis zum Anfang des Takts mit dem ersten eigenen Ton zurück
   const bpmM = player.song.beatsPerMeasure;
@@ -997,6 +1029,7 @@ player.addEventListener('change', () => {
     const mine = player.hands.includes(n.hand);
     if (player.mode === 'listen' ? mine : !mine && accompOn()) sound.play(n.pitch, n.dur * msPerBeat + LEGATO_MS, humanVel(n));
   }
+  if (chordsOn()) for (const c of player.song.chords) if (c.t > soundPos && c.t <= pos) playChord(c, msPerBeat);
   soundPos = pos;
 });
 
