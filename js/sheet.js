@@ -1,5 +1,11 @@
 // Notenblatt mit OpenSheetMusicDisplay (vendor/osmd): Cursor läuft mit, aktuelle Noten werden farbig.
+// layout: 'staves' = wie gedruckt (zwei Systeme), 'compact' / 'real' = kombiniert in einem System (siehe combine.js).
+// colors: alle Noten zart in der Farbe ihrer Hand (wie die LEDs), die aktuellen kräftig.
+import { combineXml } from './combine.js';
+
 const COLORS = { R: '#3b7bf0', L: '#2fae6b', Rhold: '#8fb0f0', Lhold: '#7fcfa3' };
+const TINTED = { R: '#1f5fe0', L: '#168a4e', Rhold: '#5d8be8', Lhold: '#4fb57e', Rbase: '#a3bef3', Lbase: '#9dd6b6' };
+const OPTS = { applyToStem: true, applyToFlag: true, applyToModifiers: true, applyToBeams: true };
 
 export class SheetView {
   constructor(el) {
@@ -9,7 +15,11 @@ export class SheetView {
     this.at = -1;       // aktueller Cursor-Index
     this.byTime = new Map(); // "t|pitch" -> grafische Noten
     this.colored = [];
-    this.xml = null;
+    this.xml = null;     // MusicXML wie im Lied
+    this.layout = 'staves'; this.colors = false;
+    this.key = null;     // was zuletzt geladen wurde (Lied + Darstellung)
+    this.shiftL = 0;     // so viele Halbtöne steht die linke Hand höher als gespielt
+    this.handOf = new Map(); // grafische Note -> 'R' | 'L'
     this.ready = false;
     this.visible = false;
     this.targets = [];  // [{el, t}] Notenköpfe für den Klick
@@ -32,13 +42,19 @@ export class SheetView {
     rules.PageTopMargin = 1; rules.PageTopMarginNarrow = 1; rules.TitleTopDistance = 0; rules.SheetTitleHeight = 0;
   }
 
-  async load(xml) {
-    if (xml === this.xml) return;
-    this.xml = xml; this.ready = false;
+  // opts: { layout, colors }; ohne Angabe bleibt die bisherige Darstellung
+  async load(xml, opts = {}) {
+    if (opts.layout) this.layout = opts.layout;
+    if (opts.colors != null) this.colors = !!opts.colors;
+    const key = [xml, this.layout];
+    if (this.key && xml === this.key[0] && this.layout === this.key[1]) { this.#paint(); return; }
+    this.xml = xml; this.key = key; this.ready = false;
     if (!xml) { this.osmd?.clear(); return; }
     this.#create();
-    await this.osmd.load(xml);
-    if (this.xml !== xml) return; // inzwischen ein anderes Lied
+    let shown = xml; this.shiftL = 0;
+    if (this.layout !== 'staves') ({ xml: shown, shiftL: this.shiftL } = combineXml(xml, { compact: this.layout === 'compact' }));
+    await this.osmd.load(shown);
+    if (this.key !== key) return; // inzwischen ein anderes Lied oder eine andere Darstellung
     this.ready = true;
     if (this.visible) this.render();
   }
@@ -55,21 +71,24 @@ export class SheetView {
 
   // Nach jedem Rendern: Zuordnung Zeit/Tonhöhe -> Notenkopf und Cursor-Stopps neu aufbauen
   #index() {
-    this.byTime.clear(); this.colored = []; this.at = -1; this.stops = []; this.targets = []; this.lastSig = null; this.sysTop = null;
+    this.byTime.clear(); this.colored = []; this.handOf.clear(); this.at = -1; this.stops = []; this.targets = []; this.lastSig = null; this.sysTop = null;
     const sheet = this.osmd.GraphicSheet;
     for (const row of sheet?.MeasureList || []) for (const m of row) {
       if (!m) continue;
       for (const se of m.staffEntries) for (const ve of se.graphicalVoiceEntries) for (const gn of ve.notes) {
         const n = gn.sourceNote;
         if (!n || n.isRest()) continue;
+        const left = this.layout === 'staves' ? m.ParentStaff?.idInMusicSheet > 0 : (n.ParentVoiceEntry?.ParentVoice?.VoiceId || 1) >= 5;
+        this.handOf.set(gn, left ? 'L' : 'R');
         const t = +(n.getAbsoluteTimestamp().RealValue * 4).toFixed(4);
-        const key = t + '|' + (n.halfTone + 12);
+        const key = t + '|' + (n.halfTone + 12 - (left ? this.shiftL : 0));
         if (!this.byTime.has(key)) this.byTime.set(key, []);
         this.byTime.get(key).push(gn);
         const el = gn.getSVGGElement?.();
         if (el) this.targets.push({ el, t });
       }
     }
+    this.#paint();
     const c = this.osmd.cursor;
     if (!c) return;
     c.reset();
@@ -95,12 +114,28 @@ export class SheetView {
       while (this.at < idx) { c.next(); this.at++; }
       this.#scrollTo(c.cursorElement);
     }
+    const pal = this.colors ? TINTED : COLORS;
     const want = new Map();
-    for (const n of held) for (const g of this.#notesOf(n)) want.set(g, COLORS[n.hand + 'hold']);
-    for (const n of expected) for (const g of this.#notesOf(n)) want.set(g, COLORS[n.hand]);
-    for (const g of this.colored) if (!want.has(g)) g.setColor('#000000', { applyToStem: true, applyToFlag: true, applyToModifiers: true });
-    for (const [g, col] of want) g.setColor(col, { applyToStem: true, applyToFlag: true, applyToModifiers: true });
+    for (const n of held) for (const g of this.#notesOf(n)) want.set(g, pal[n.hand + 'hold']);
+    for (const n of expected) for (const g of this.#notesOf(n)) want.set(g, pal[n.hand]);
+    for (const g of this.colored) if (!want.has(g)) g.setColor(this.#base(g), OPTS);
+    for (const [g, col] of want) g.setColor(col, OPTS);
     this.colored = [...want.keys()];
+  }
+
+  // Farben ein/aus, ohne neu zu laden
+  setColors(on) {
+    if (this.colors === !!on) return;
+    this.colors = !!on; this.#paint();
+  }
+
+  #base(g) { return this.colors ? TINTED[this.handOf.get(g) + 'base'] : '#000000'; }
+
+  // Alle Noten in ihre Grundfarbe (zart je Hand oder schwarz), danach die aktuellen neu einfärben
+  #paint() {
+    if (!this.ready && !this.handOf.size) return;
+    for (const g of this.handOf.keys()) g.setColor(this.#base(g), OPTS);
+    this.colored = []; this.lastSig = null;
   }
 
   // Klick: die nächste Note suchen, waagerecht genau, senkrecht nur im selben Notensystem

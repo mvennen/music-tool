@@ -108,6 +108,8 @@ body.app #sheet{padding:8px 12px 0}
 #panel input[type=range]{width:100%}
 #panel .seg{align-self:flex-start}
 #panel .seg button{min-height:40px}
+#panel .seg.wide{align-self:stretch;display:flex}
+#panel .seg.wide button{flex:1;padding:6px 4px;font-size:14px;white-space:nowrap}
 #panel hr{border:0;border-top:1px solid var(--line);margin:0;width:100%}
 #panel label.check{font-size:15px;color:var(--ink);align-items:flex-start}
 #panel label.check input{margin-top:4px}
