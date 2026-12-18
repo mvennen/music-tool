@@ -98,7 +98,8 @@ export class RollView {
         else { ctx.globalAlpha = 0.22; roundRect(ctx, x0 + 1, y, x1 - x0 - 2, bh, 6); ctx.fill(); }
         ctx.restore();
         ctx.fillStyle = color; ctx.font = '600 11px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        pos.keys.forEach((p, i) => { const k = this.keys[p]; if (k) ctx.fillText(String(i + 1), k.x + k.w / 2, y + bh / 2 + 1); });
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.lineJoin = 'round';
+        pos.keys.forEach((p, i) => { const k = this.keys[p]; if (!k) return; const x = k.x + k.w / 2, yy = y + bh / 2 + 1; ctx.strokeText(String(i + 1), x, yy); ctx.fillText(String(i + 1), x, yy); });
         ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
       }
     }
