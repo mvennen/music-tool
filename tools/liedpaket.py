@@ -195,6 +195,47 @@ def package(meta, order, chords, levels, **opts):
 MXL_MIME = 'application/vnd.recordare.musicxml'
 
 
+# Linke Hand in einer Handlage (Regeln für Stufe 2 bis 4, siehe README „Handlage in den Stufen“).
+# Tonklassen 0–11 (C = 0), Töne als MIDI-Nummern (C3 = 48).
+
+def lh_bass(root, fifth, prev=48, lo=43, hi=55):
+    """Stufe 2: ein Basston, möglichst nah am vorigen, in der Fünftonlage G2–G3; Grundton, sonst Quinte.
+
+    >>> lh_bass(0, 7)          # C nach C3
+    48
+    >>> lh_bass(7, 2, prev=48)  # G-Dur nach C3: G2 liegt in der Lage
+    43
+    >>> lh_bass(9, 4, prev=55)  # A-Dur nach G3: A3 liegt über der Lage, also Quinte E3 statt Sprung zum A2
+    52
+    """
+    return min((abs(n - prev) + (0 if n % 12 == root else 3), n)
+               for n in range(lo, hi + 1) if n % 12 in (root, fifth))[1]
+
+
+def lh_chord(root, triad, prev=(48, 52, 55), prev_bass=48, lo=43, hi=55):
+    """Stufe 3/4: Bass + Dreiklang in nächstliegender Umkehrung, alles innerhalb einer Oktave.
+    triad = [Grundton, Terz, Quinte] als Tonklassen. Gibt (Bass, [Akkordtöne]) zurück.
+
+    >>> lh_chord(0, [0, 4, 7])                   # C: C3 + E3 G3 C4
+    (48, [52, 55, 60])
+    >>> b, v = lh_chord(7, [7, 11, 2], prev=[52, 55, 60]); v[-1] - b <= 12
+    True
+    """
+    pens = {triad[0]: 0, triad[2]: 3, triad[1]: 6}
+    best = None
+    for r in range(lo, hi + 1):
+        if r % 12 not in pens: continue
+        for inv in range(3):
+            order = triad[inv:] + triad[:inv]
+            v = [r + 1 + (order[0] - r - 1) % 12]
+            for pc in order[1:]:
+                v.append(v[-1] + 1 + (pc - v[-1] - 1) % 12)
+            if v[-1] > r + 12: continue
+            cost = 2 * abs(r - prev_bass) + sum(abs(a - b) for a, b in zip(v, prev)) + pens[r % 12]
+            if best is None or cost < best[0]: best = (cost, r, v)
+    return best[1], best[2]
+
+
 def _slug(s):
     import re, unicodedata
     s = unicodedata.normalize('NFKD', s or 'lied').encode('ascii', 'ignore').decode()
