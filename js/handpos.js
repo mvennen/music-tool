@@ -79,3 +79,19 @@ export function positionsAt(list, pos, aheadBeats) {
   const from = Math.max(current ? current.lastOnset : -Infinity, next.t - aheadBeats);
   return { current, next: pos + 1e-6 >= from ? next : null };
 }
+
+// Sprungstellen: echte Lagenwechsel (nicht nur Nachrutschen), bei denen der Daumen mindestens minJump Halbtöne
+// weit wandert. before = letzter Anschlag der alten Lage, t = erster Ton der neuen, lead = Vorlauf in Vierteln.
+export function jumpSpots(handPos, hands = ['R', 'L'], { minJump = 5 } = {}) {
+  const out = [];
+  for (const hand of hands) {
+    const list = handPos?.[hand] || [];
+    list.forEach((p, i) => {
+      const prev = list[i - 1];
+      if (!prev || p.small) return;
+      const dist = Math.abs(p.keys[0] - prev.keys[0]);
+      if (dist >= minJump) out.push({ hand, t: p.t, before: prev.lastOnset, dist, lead: p.t - prev.lastOnset });
+    });
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
