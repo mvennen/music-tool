@@ -3,6 +3,8 @@
 // Fingerfolge gesucht, die insgesamt am bequemsten ist (Viterbi über alle Töne bzw. Akkorde).
 // Bewertet werden Spreizungen zwischen Fingerpaaren, Daumenuntersatz und Übersetzen, derselbe Finger auf
 // verschiedenen Tasten, der Daumen auf schwarzen Tasten. Die Abstände angelehnt an Parncutt u. a. (1997).
+// Zwischen zwei Tönen kann die Hand statt zu spreizen auch umsetzen (Lagenwechsel): das kostet je nach
+// Sprungweite und verfügbarer Zeit. Der erste Ton nach einem Lagenwechsel bekommt shift = true.
 // Es bleibt ein Vorschlag; Fingersätze aus der Notendatei haben Vorrang.
 
 const isBlack = p => [1, 3, 6, 8, 10].includes(((p % 12) + 12) % 12);
@@ -22,7 +24,7 @@ function stepCost(fa, pa, fb, pb, realA, realB) {
   if (a > b) { [a, b] = [b, a]; d = -d; }
   const [minP, minC, minR, maxR, maxC, maxP] = SPAN[`${a}-${b}`];
   let c = 0;
-  if (d < minR) c += (Math.min(minR, minC) - Math.max(d, minC)) + 2 * Math.max(0, minC - Math.max(d, minP)) + 10 * Math.max(0, minP - d);
+  if (d < minR) c += (minR - Math.max(d, minC)) + 2 * Math.max(0, minC - Math.max(d, minP)) + 10 * Math.max(0, minP - d);
   if (d > maxR) c += (Math.min(d, maxC) - maxR) + 2 * Math.max(0, Math.min(d, maxP) - maxC) + 10 * Math.max(0, d - maxP);
   // Daumenuntersatz bzw. Übersetzen: geht, kostet aber etwas, auf schwarzen Tasten mehr
   const cross = (fa === 1 && fb > 1 && pb < pa) || (fa > 1 && fb === 1 && pb > pa);
@@ -35,6 +37,17 @@ function stepCost(fa, pa, fb, pb, realA, realB) {
   if ((fa === 3 && fb === 4) || (fa === 4 && fb === 3)) c += 0.5; // 3 und 4 sind schwach gekoppelt
   if ((fa === 4 && fb === 5) || (fa === 5 && fb === 4)) c += 0.5;
   return Math.max(0, c);
+}
+
+// Lagenwechsel: Hand heben und neu aufsetzen. Lage = wo der Daumen läge (Halbtöne, für links gespiegelt).
+// Grundkosten plus Weg der Hand, teurer je weniger Zeit (in Vierteln, Anschlag zu Anschlag) bleibt.
+const THUMB_OFFSET = [0, 0, 2, 4, 5, 7]; // Finger 1-5 liegen in Ruhe etwa so weit über dem Daumen
+const SHIFT_BASE = 2, SHIFT_PER_SEMITONE = 0.15;
+const anchor = (f, p) => p - THUMB_OFFSET[f];
+function shiftCost(fa, pa, fb, pb, beats) {
+  const dist = Math.abs(anchor(fb, pb) - anchor(fa, pa));
+  const hurry = Math.min(1, Math.max(0.25, beats)) ** -1.5; // 1 bei einer Viertel oder mehr, 2,8 bei einer Achtel, 8 bei einer Sechzehntel
+  return (SHIFT_BASE + SHIFT_PER_SEMITONE * dist) * hurry;
 }
 
 // Kosten eines einzelnen Anschlags: Daumen und kleiner Finger auf Schwarz sind unbequem
@@ -89,10 +102,11 @@ function fingerHand(notes, hand) {
     const a = groups[gi - 1], b = groups[gi];
     // nach einer Pause oder einem langen Ton kann die Hand in Ruhe umsetzen: Übergang zählt weniger
     const relax = b.t - a.end > 0.2 ? 0.3 : 1;
-    const cost = [], from = [];
+    const beats = b.t - a.t;
+    const cost = [], from = [], shifted = [];
     for (let j = 0; j < b.options.length; j++) {
       const fb = b.options[j];
-      let best = Infinity, arg = 0;
+      let best = Infinity, arg = 0, sh = false;
       for (let i = 0; i < a.options.length; i++) {
         const fa = a.options[i];
         // Übergang: Mittel über alle Tonpaare (bei Einzeltönen genau ein Paar)
@@ -101,18 +115,22 @@ function fingerHand(notes, hand) {
           t += stepCost(fa[x], a.ps[x], fb[y], b.ps[y], a.reals[x], b.reals[y]);
         }
         t = t / (fa.length * fb.length) * relax;
-        const total = prevCost[i] + t;
-        if (total < best) { best = total; arg = i; }
+        // oder umsetzen: gemessen vom untersten Finger der alten zur untersten der neuen Lage
+        const s = shiftCost(fa[0], a.ps[0], fb[0], b.ps[0], beats) * relax;
+        const isShift = s < t;
+        const total = prevCost[i] + Math.min(t, s);
+        if (total < best) { best = total; arg = i; sh = isShift; }
       }
-      cost.push(best + b.own[j]); from.push(arg);
+      cost.push(best + b.own[j]); from.push(arg); shifted.push(sh);
     }
-    prevCost = cost; back.push(from);
+    prevCost = cost; back.push({ from, shifted });
   }
   let j = prevCost.indexOf(Math.min(...prevCost));
   for (let gi = groups.length - 1; gi >= 0; gi--) {
     const fs = groups[gi].options[j];
-    groups[gi].notes.forEach((n, i) => { n.finger = n.finger || fs[i]; });
-    if (gi > 0) j = back[gi][j];
+    const shift = gi > 0 && back[gi].shifted[j];
+    groups[gi].notes.forEach((n, i) => { n.finger = n.finger || fs[i]; if (shift) n.shift = true; else delete n.shift; });
+    if (gi > 0) j = back[gi].from[j];
   }
 }
 
