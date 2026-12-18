@@ -107,6 +107,11 @@
   <label>Tasten-LED beim Halten <select id="ledHold"></select></label>
   <div class="row"><button id="ledTest">LEDs testen</button></div>
   <p class="mute">Der Test lässt C4 und D4 (rechts, blau) sowie C3 und D3 (links, grün) kurz leuchten: jeweils erst „Anschlagen“, dann „Halten“.</p>
+  <label><input type="checkbox" id="handPos"> Handlage vorab zeigen (weiße Tasten-LEDs)</label>
+  <label><input type="checkbox" id="handPosNow"> Aktuelle Handlage schwach weiß</label>
+  <label>Vorlauf der nächsten Handlage <select id="handAhead"><option value="0.5">0,5 s</option><option value="1">1 s</option><option value="1.5">1,5 s</option><option value="2">2 s</option></select></label>
+  <label>Handspanne (Daumen bis kleiner Finger) <select id="handSpan"><option value="10">kleine Hand (Septime)</option><option value="12">Oktave</option><option value="14">None</option><option value="16">Dezime</option></select></label>
+  <p class="mute">Bevor die Hand umsetzen muss, leuchten die fünf Tasten der nächsten Lage weiß, beim Spielen etwa so lange vorher wie eingestellt (mindestens ein Schlag), beim Lernen ab dem letzten Ton der alten Lage. Die Handspanne bestimmt, wie weit die Fingersätze spreizen dürfen.</p>
   <label>Pedal in der Buchse „Sustain“ <select id="pedalSustain"></select></label>
   <label>Pedal in der Buchse „Footswitch“ <select id="pedalFoot"></select></label>
   <div class="row"><button id="footLearn">Footswitch erkennen</button> <span class="mute" id="footInfo"></span></div>

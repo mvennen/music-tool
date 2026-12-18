@@ -210,3 +210,5 @@ const BASE = { right: 44, left: 20, wrong: 4 };
 export const LEVELS = ['Hell', 'Voll', 'Gedimmt', 'Schwach', 'Aus'];
 export const ledColor = (kind, level) => (level >= 4 ? 0 : BASE[kind] + level);
 export const COLORS = { off: 0, right: 45, left: 21, wrong: 5 };
+// Handlagen in Weiß/Grau aus der Novation-Palette: 3 = weiß, 1 = dunkelgrau
+export const HAND_LED = { next: 3, now: 1 };

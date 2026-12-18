@@ -1,10 +1,11 @@
-import { Midi, COLORS, LEVELS, ledColor, PAD_LED, PADS_UP_LED, PADS_DOWN_LED } from './midi.js';
+import { Midi, COLORS, HAND_LED, LEVELS, ledColor, PAD_LED, PADS_UP_LED, PADS_DOWN_LED } from './midi.js';
 import { settings, progress, library, accuracy, songPrefs, bookShelf, exportAll, importAll } from './storage.js';
 import { measureOf, songLength, velocityAt } from './song.js';
 import { Player } from './player.js';
 import { RollView } from './view.js';
 import { SheetView } from './sheet.js';
 import { addFingering } from './fingering.js';
+import { handPositions, positionsAt } from './handpos.js';
 import { noteName } from './song.js';
 import { toPackage, levelSong, checkPackage, KEY_RANGE, readSongFile, songContainer, fileNameFor } from './songfile.js';
 import { previewPng } from './preview.js';
@@ -189,7 +190,8 @@ function showLevel(keepPlace) {
   const tr = currentTransform();
   const measure = keepPlace && player.song ? measureOf(player.song, player.pos) : 0;
   const song = levelSong(pkg, lv?.level, tr);
-  addFingering(song);
+  addFingering(song, { span: cfg.handSpan });
+  song.handPos = handPositions(song, { span: cfg.handSpan });
   player.target = (songPrefs.get(pkg.title) || {}).target || null;
   player.load(song);
   if (measure) player.seek(measure * song.beatsPerMeasure);
@@ -434,6 +436,16 @@ let lastMeasure = -1;
 // Kommt dieselbe Taste gleich noch einmal dran, geht die LED kurz aus und dann wieder hell an,
 // damit man den neuen Anschlag sieht.
 const litNote = new Map(), gapUntil = new Map();
+// Aktuelle und nächste Handlage je geübter Hand. Lernen: die nächste erscheint, sobald der letzte Ton der alten dran ist;
+// sonst etwa cfg.handAhead Sekunden vorher, mindestens einen Schlag.
+function handState() {
+  const out = {};
+  const song = player.song;
+  if (!song?.handPos || !cfg.handPos) return out;
+  const ahead = player.mode === 'learn' ? Infinity : Math.max(1, cfg.handAhead * player.bpmAt(player.pos) / 60);
+  for (const hand of player.hands) out[hand] = positionsAt(song.handPos[hand] || [], player.pos, ahead);
+  return out;
+}
 const RETRIGGER_MS = 120;
 function syncLeds() {
   const kind = n => (n.hand === 'R' ? 'right' : 'left');
@@ -443,7 +455,13 @@ function syncLeds() {
   const held = clock == null ? player.held
     : player.song.notes.filter(n => player.hands.includes(n.hand) && n.t <= clock + 1e-6 && n.t + n.dur > clock + 1e-6);
   const expected = clock == null ? player.expected : [];
-  const want = new Map(held.map(n => [n.pitch, ledColor(kind(n), cfg.ledHold)]));
+  const want = new Map();
+  // Handlagen in Weiß: zuerst, damit Anschlagen und Halten darüber liegen
+  for (const [hand, st] of Object.entries(handState())) {
+    if (st.current && cfg.handPosNow) for (const p of st.current.keys) want.set(p, HAND_LED.now);
+    if (st.next) for (const p of st.next.keys) want.set(p, HAND_LED.next);
+  }
+  for (const n of held) want.set(n.pitch, ledColor(kind(n), cfg.ledHold));
   for (const n of expected) {
     want.set(n.pitch, ledColor(kind(n), cfg.ledStrike));
     const before = litNote.get(n.pitch);
@@ -514,12 +532,16 @@ function handInfo(hand) {
   return { label: t === null ? 'Ende' : 'gleich', notes: t === null ? [] : next.filter(n => n.t === t), active: false };
 }
 function syncHandScreens() {
+  const hs = handState();
   for (const [hand, col, title, color] of [['L', 0, 'Links', COLORS.left], ['R', 7, 'Rechts', COLORS.right]]) {
     if (!player.hands.includes(hand)) { midi.screenColumn(col, [title, 'pausiert', '', '', '', ''], 0, false); continue; }
     const info = handInfo(hand);
     const fingers = info.notes.map(n => n.finger || '?').join('+');
     const names = info.notes.map(n => noteName(n.pitch));
-    midi.screenColumn(col, [title, info.label, 'Finger', fingers, names.slice(0, 2).join(' '), names.slice(2, 4).join(' ')], color, info.active);
+    // Steht ein Lagenwechsel an, zeigen die unteren Zeilen, wohin der Daumen kommt
+    const next = hs[hand]?.next;
+    const bottom = next ? ['Neue Lage', 'Daumen ' + noteName(next.keys[0])] : [names.slice(0, 2).join(' '), names.slice(2, 4).join(' ')];
+    midi.screenColumn(col, [title, info.label, 'Finger', fingers, ...bottom], color, info.active);
   }
 }
 
@@ -910,6 +932,17 @@ function previewLeds() {
 $('ledStrike').onchange = e => { cfg = settings.set({ ledStrike: +e.target.value }); litKeys.clear(); previewLeds(); };
 $('ledHold').onchange = e => { cfg = settings.set({ ledHold: +e.target.value }); litKeys.clear(); previewLeds(); };
 $('ledTest').onclick = previewLeds;
+// Handlagen
+view.handState = handState;
+Object.defineProperty(view, 'showCurrentHand', { get: () => cfg.handPosNow });
+$('handPos').checked = cfg.handPos;
+$('handPosNow').checked = cfg.handPosNow;
+$('handAhead').value = String(cfg.handAhead);
+$('handSpan').value = String(cfg.handSpan);
+$('handPos').onchange = e => { cfg = settings.set({ handPos: e.target.checked }); update(); };
+$('handPosNow').onchange = e => { cfg = settings.set({ handPosNow: e.target.checked }); update(); };
+$('handAhead').onchange = e => { cfg = settings.set({ handAhead: +e.target.value }); update(); };
+$('handSpan').onchange = e => { cfg = settings.set({ handSpan: +e.target.value }); if (player.song) showLevel(true); };
 // Fehlersuche: Einstellungen, Ports und die letzten Nachrichten ans Keyboard in die Zwischenablage
 $('slResync').onclick = () => { midi.resync('von Hand'); $('diagInfo').textContent = 'neu eingerichtet'; };
 $('diagCopy').onclick = async () => {
