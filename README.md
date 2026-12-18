@@ -84,6 +84,17 @@ Alle Stufen müssen dieselbe Taktanzahl haben, sonst zeigt der Spieler eine Warn
 Der Spieler liest daraus auch Tempo (`<sound tempo>` oder Tempowörter wie Moderato, Tempowechsel inklusive), Dynamik (`<dynamics>`, `<wedge>`) sowie Bögen (`<slur>`, `<tie>`). Beim Scan sollen Bögen und Dynamik aus den Noten übernommen werden; fehlen sie im Buch, schlägt die KI eine passende Dynamik vor.
 `tools/liedpaket.py` baut daraus das Beispiellied.
 
+### Handlage in den Stufen
+
+Wie in Klavier- und Keyboardschulen bleibt die linke Hand in den leichten Stufen in einer zusammenhängenden Grundposition, statt zwischen tiefem Bass und Akkord zu springen:
+
+- **Stufe 2:** ein Basston in der Fünftonlage G2–G3, möglichst nah am vorigen: Grundton, sonst die Quinte.
+- **Stufe 3:** Dreiklänge in der nächstliegenden Umkehrung (kaum Bewegung zwischen I, IV und V).
+- **Stufe 4:** Bass und Akkord zusammen innerhalb einer Oktave (eine Handlage); Akkord in nächstliegender Umkehrung, als Bass der Grundton oder, wenn die Hand sonst springen müsste, Quinte oder Terz.
+- **Stufe 5:** wie die Vorlage, auch mit gespreizter Begleitung.
+
+`tools/liedpaket.py` hat dafür `lh_bass` und `lh_chord` (Test: `python3 -m doctest tools/liedpaket.py`).
+
 Noten einscannen und vereinfachen passiert im Claude-Artefakt; der Austausch läuft später über Google Drive.
 Fotos und Noten aus Büchern gehören nicht in dieses Repository.
 
