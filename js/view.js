@@ -82,6 +82,26 @@ export class RollView {
     for (const [p, k] of Object.entries(this.keys)) if (k.black) {
       ctx.fillStyle = fillKey(+p, k); ctx.fillRect(k.x, rollH, k.w, kbH * 0.62);
     }
+    // Handlagen: aktuelle als zarter Balken, nächste gestrichelt, mit Fingerzahlen (wie die weißen LEDs)
+    const hs = this.handState ? this.handState() : {};
+    for (const [hand, st] of Object.entries(hs)) {
+      const color = col(hand === 'R' ? '--right' : '--left');
+      for (const [pos, next] of [[st.current, false], [st.next, true]]) {
+        if (!pos || (!next && !this.showCurrentHand)) continue;
+        const ks = pos.keys.map(p => this.keys[p]).filter(Boolean);
+        if (!ks.length) continue;
+        const x0 = Math.min(...ks.map(k => k.x)), x1 = Math.max(...ks.map(k => k.x + k.w));
+        const y = rollH + 3, bh = 16;
+        ctx.save();
+        ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 2;
+        if (next) { ctx.setLineDash([5, 4]); roundRect(ctx, x0 + 1, y, x1 - x0 - 2, bh, 6); ctx.stroke(); }
+        else { ctx.globalAlpha = 0.22; roundRect(ctx, x0 + 1, y, x1 - x0 - 2, bh, 6); ctx.fill(); }
+        ctx.restore();
+        ctx.fillStyle = color; ctx.font = '600 11px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        pos.keys.forEach((p, i) => { const k = this.keys[p]; if (k) ctx.fillText(String(i + 1), k.x + k.w / 2, y + bh / 2 + 1); });
+        ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic';
+      }
+    }
     // Fingersatz auf den Tasten, die jetzt dran sind
     for (const n of player.expected) {
       const k = this.keys[n.pitch]; if (!k || !n.finger) continue;

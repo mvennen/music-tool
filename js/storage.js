@@ -23,6 +23,10 @@ export const DEFAULT_SETTINGS = {
   footCC: null,          // CC-Nummer der Footswitch-Buchse, wird angelernt
   followPace: false,     // Begleitung beim Lernen an das eigene Spieltempo anpassen (sonst eingestelltes Tempo)
   accomp: true,          // Die Hand, die man nicht übt, spielt der Computer mit (Spielen und Lernen)
+  handPos: true,         // Nächste Handlage vorab mit weißen Tasten-LEDs zeigen
+  handPosNow: true,      // Auch die aktuelle Handlage schwach weiß zeigen
+  handAhead: 1,          // Vorlauf der nächsten Handlage in Sekunden (mindestens ein Schlag)
+  handSpan: 12,          // Handspanne Daumen bis kleiner Finger in Halbtönen (12 = Oktave)
 };
 
 export const settings = {

@@ -16,13 +16,24 @@ const SPAN = {
   '2-3': [1, 1, 1, 2, 3, 5], '2-4': [1, 1, 3, 4, 5, 7], '2-5': [2, 2, 5, 6, 8, 10],
   '3-4': [1, 1, 1, 2, 2, 4], '3-5': [1, 1, 3, 4, 5, 7], '4-5': [1, 1, 1, 2, 3, 5],
 };
+// Die Tabelle gilt für große Hände (Daumen bis kleiner Finger bequem 13 Halbtöne). Für eine kleinere
+// Handspanne werden die Spreizungen nach oben anteilig verkleinert.
+const TABLE_SPAN = 13;
+let spans = SPAN;
+function scaleSpans(span) {
+  const k = span / TABLE_SPAN;
+  spans = Object.fromEntries(Object.entries(SPAN).map(([key, [minP, minC, minR, maxR, maxC, maxP]]) => {
+    const c = Math.max(minR, Math.round(maxC * k)), p = Math.max(c, Math.round(maxP * k));
+    return [key, [minP, minC, minR, Math.min(maxR, c), c, p]];
+  }));
+}
 
 // Kosten für Finger fa auf Ton pa, danach Finger fb auf Ton pb (Tonhöhen schon gespiegelt für links)
 function stepCost(fa, pa, fb, pb, realA, realB) {
   if (fa === fb) return pa === pb ? 0 : 6 + Math.abs(pb - pa); // gleicher Finger auf anderer Taste
   let a = fa, b = fb, d = pb - pa;
   if (a > b) { [a, b] = [b, a]; d = -d; }
-  const [minP, minC, minR, maxR, maxC, maxP] = SPAN[`${a}-${b}`];
+  const [minP, minC, minR, maxR, maxC, maxP] = spans[`${a}-${b}`];
   let c = 0;
   if (d < minR) c += (minR - Math.max(d, minC)) + 2 * Math.max(0, minC - Math.max(d, minP)) + 10 * Math.max(0, minP - d);
   if (d > maxR) c += (Math.min(d, maxC) - maxR) + 2 * Math.max(0, Math.min(d, maxP) - maxC) + 10 * Math.max(0, d - maxP);
@@ -134,7 +145,9 @@ function fingerHand(notes, hand) {
   }
 }
 
-export function addFingering(song) {
+// span: größter bequemer Abstand Daumen bis kleiner Finger in Halbtönen (12 = Oktave)
+export function addFingering(song, { span = 12 } = {}) {
+  scaleSpans(span);
   for (const hand of ['R', 'L']) fingerHand(song.notes.filter(n => n.hand === hand), hand);
   return song;
 }
