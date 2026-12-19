@@ -16,6 +16,7 @@ import { isBook, readBook, bookZip, bookFileName } from './bookfile.js';
 import { keyOptions, registerOptions } from './transpose.js';
 import { Sound } from './sound.js';
 import { Link } from './link.js';
+import { initDriveUi } from './driveui.js';
 
 const $ = id => document.getElementById(id);
 const midi = new Midi();
@@ -1196,7 +1197,8 @@ async function packSong(p) {
   return songContainer(p, { preview });
 }
 // Liederbuch = ZIP: liederbuch.json (Bücher, Marken, Erfolge, Einstellungen) und je Liedversion ein Liedpaket (.mxl)
-$('libExport').onclick = async () => {
+// say(Text) meldet den Fortschritt; gibt {blob, total} zurück (auch für die Sicherung in Google Drive, js/drive.js)
+async function libraryZip(say = () => {}) {
   const all = await exportAll();
   const entries = [], songs = [];
   let n = 0;
@@ -1206,7 +1208,7 @@ $('libExport').onclick = async () => {
     const folder = `lieder/${String(si + 1).padStart(3, '0')}-${fileNameFor(e).replace(/\.mxl$/, '')}`;
     const vs = [];
     for (const v of versions) {
-      $('libMsg').textContent = `Packe Lied ${++n} von ${total} …`;
+      say(`Packe Lied ${++n} von ${total} …`);
       const { pkg: vp, ...vmeta } = v;
       const p = toPackage(vp);
       if (p.levels.length) {
@@ -1218,23 +1220,25 @@ $('libExport').onclick = async () => {
     songs.push({ ...meta, versions: vs });
   }
   const data = { ...all, version: 2, songs };
-  const blob = await writeZip([{ name: 'liederbuch.json', data: JSON.stringify(data) }, ...entries]);
+  return { blob: await writeZip([{ name: 'liederbuch.json', data: JSON.stringify(data) }, ...entries]), total };
+}
+$('libExport').onclick = async () => {
+  const { blob, total } = await libraryZip(msg => { $('libMsg').textContent = msg; });
   download(blob, `liederbuch-${new Date().toISOString().slice(0, 10)}.zip`);
   $('libMsg').textContent = `Heruntergeladen (${Math.round(blob.size / 1024)} KB, ${total} Liedpakete).`;
 };
-$('libImport').onchange = async e => {
-  const f = e.target.files[0]; e.target.value = '';
-  if (!f) return;
-  try {
-    let buf = new Uint8Array(await f.arrayBuffer()), data;
+// Liederbuch-Datei, Buchpaket oder einzelnes Lied aus Bytes einlesen und mit dem Vorhandenen zusammenführen.
+// Gibt den Meldetext zurück (auch für Wiederherstellen und Eingang aus Google Drive, js/drive.js).
+async function importBytes(name, buf, say = () => {}) {
+    let data;
     if (isZip(buf)) {
       const files = await readZip(buf);
-      if (isBook(files)) { await importBook(files, msg => { $('libMsg').textContent = msg; }); renderSongs(); return; }
+      if (isBook(files)) { let last = ''; await importBook(files, msg => { last = msg; say(msg); }); return last; }
       if (!files.has('liederbuch.json')) {
         // ein einzelnes Liedpaket hier eingelesen: wie „Lied öffnen“ speichern
-        const p = await readSongFile(f.name, buf);
-        await library.put(p); renderSongs();
-        $('libMsg').textContent = `„${p.title}“ gespeichert.`; return;
+        const p = await readSongFile(name, buf);
+        await library.put(p);
+        return `„${p.title}“ gespeichert.`;
       }
       data = JSON.parse(zipText(files.get('liederbuch.json')));
       for (const s of data.songs || []) {
@@ -1247,14 +1251,35 @@ $('libImport').onchange = async e => {
       data.version = 1;
     } else {
       if (buf[0] === 0x1f && buf[1] === 0x8b) buf = new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
-      data = JSON.parse(new TextDecoder().decode(buf));
+      try { data = JSON.parse(new TextDecoder().decode(buf)); } catch { data = null; }
+      const isSong = data ? data.format !== 'musiktool-liederbuch' && (Array.isArray(data.levels) || Array.isArray(data.notes)) : /\.(musicxml|xml)$/i.test(name);
+      if (isSong) {
+        // einzelnes Lied als MusicXML oder älteres JSON-Lied: wie „Lied öffnen“ speichern
+        const p = await readSongFile(name, buf);
+        if (p.levels.length) levelSong(p, p.levels[0]); // prüft, ob die Datei lesbar ist
+        await library.put(p);
+        return `„${p.title}“ gespeichert.`;
+      }
     }
     const r = await importAll(data);
     const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
-    $('libMsg').textContent = `Eingelesen: ${n(r.songsNew, 'neues Lied', 'neue Lieder')}, ${n(r.versionsNew, 'neue Version', 'neue Versionen')}, ${n(r.booksNew, 'neues Buch', 'neue Bücher')}. Vorhandenes bleibt erhalten.`;
+    return `Eingelesen: ${n(r.songsNew, 'neues Lied', 'neue Lieder')}, ${n(r.versionsNew, 'neue Version', 'neue Versionen')}, ${n(r.booksNew, 'neues Buch', 'neue Bücher')}. Vorhandenes bleibt erhalten.`;
+}
+$('libImport').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try {
+    $('libMsg').textContent = await importBytes(f.name, new Uint8Array(await f.arrayBuffer()), msg => { $('libMsg').textContent = msg; });
     renderSongs();
   } catch (err) { $('libMsg').textContent = 'Konnte die Datei nicht einlesen: ' + err.message; }
 };
+// ---------- Google Drive: Sicherung, Wiederherstellen, Eingang (js/drive.js, js/driveui.js) ----------
+initDriveUi({
+  makeZip: async say => (await libraryZip(say)).blob,
+  importBytes,
+  refresh: () => { if ($('songsDlg').open) renderSongs(); },
+  watch: [[library, ['put', 'setActive', 'removeVersion', 'noteVersion', 'setMeta', 'remove']], [bookShelf, ['save', 'remove']], [progress, ['add', 'clear']], [songPrefs, ['set']]],
+});
 $('songsBtn').onclick = openLibrary;
 async function openLibrary() {
   if (pkg && !lib.song) lib.song = pkg.title;

@@ -270,3 +270,12 @@ ul.stale{list-style:none;padding:0;margin:8px 0;max-height:40vh;overflow:auto}ul
 #songList .fv:hover{border-color:var(--line)}
 #songList .fv.on{background:var(--sel);font-weight:600;cursor:default}
 #songList .fv .fn{flex:1;min-width:0}
+/* Google Drive (Einstellungen und Dialog) */
+#driveBox{border-top:1px solid var(--line);margin-top:14px;padding-top:4px}
+#driveBox h3,#driveDlg h3{font:700 18px "Red Hat Display",sans-serif;margin:12px 0 4px}
+#driveBox p,#driveDlg p{margin:6px 0}
+#driveBox label.check{display:flex;justify-content:flex-start}
+#driveBox details{margin-top:8px}#driveBox summary{cursor:pointer}
+#driveBox input:not([type=checkbox]){flex:1 1 55%;min-width:0;font:15px "Red Hat Text";min-height:40px;padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+#driveBox button:disabled,.libfoot button:disabled{opacity:.5;cursor:not-allowed}
+#driveDlg .list{max-height:30vh}
