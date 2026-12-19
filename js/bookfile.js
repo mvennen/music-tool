@@ -42,7 +42,7 @@ function songFromDir(files, dir) {
   return pkg;
 }
 
-// ZIP-Inhalt (Map Name -> Bytes) -> {book:{name, info, cover, meta}, songs:[{pkg, page, order}], skipped:[Datei]}
+// ZIP-Inhalt (Map Name -> Bytes) -> {book:{name, info, cover, meta}, songs:[{pkg, page, order, note, versions:[{pkg, note}]}], skipped:[Datei]}
 export async function readBook(files) {
   const meta = JSON.parse(text(files.get('buch.json')));
   if (meta.format !== BOOK_FORMAT) throw new Error('buch.json ist kein Buchpaket des Musik Tools.');
@@ -50,16 +50,24 @@ export async function readBook(files) {
   let cover = null;
   if (meta.cover && files.has(meta.cover)) cover = bytesDataUrl(files.get(meta.cover), imgType(meta.cover));
   const songs = [], skipped = [];
-  for (const [i, s] of (meta.songs || []).entries()) {
-    let pkg;
+  const load = async s => {
     if (s.dir) {
-      if (!files.has(`${s.dir}/lied.json`)) { skipped.push(s.dir); continue; }
-      pkg = songFromDir(files, s.dir);
-    } else {
-      if (!files.has(s.file)) { skipped.push(s.file); continue; }
-      pkg = await readSongFile(s.file, files.get(s.file));
+      if (!files.has(`${s.dir}/lied.json`)) { skipped.push(s.dir); return null; }
+      return songFromDir(files, s.dir);
     }
-    songs.push({ pkg, page: s.page ?? pkg.page ?? null, order: i + 1 });
+    if (!files.has(s.file)) { skipped.push(s.file); return null; }
+    return readSongFile(s.file, files.get(s.file));
+  };
+  for (const [i, s] of (meta.songs || []).entries()) {
+    const pkg = await load(s);
+    if (!pkg) continue;
+    // Weitere Fassungen desselben Lieds (z. B. gemeinfreie Fassung neben dem Satz aus dem Buch): gleiche Liste, eigene Version
+    const versions = [];
+    for (const v of s.versions || []) {
+      const vp = await load(v);
+      if (vp) versions.push({ pkg: { ...vp, title: pkg.title }, note: v.note || '' });
+    }
+    songs.push({ pkg, page: s.page ?? pkg.page ?? null, order: i + 1, note: s.note || '', versions });
   }
   const m = Object.fromEntries(META.filter(k => meta[k]).map(k => [k, meta[k]]));
   const info = [meta.info, bookInfo(meta)].find(Boolean) || '';
@@ -97,14 +105,20 @@ export function songDirEntries(p, dir, { preview } = {}) {
   return entries;
 }
 
-// book: {name, info, cover, meta}; songs: [{pkg, page, preview?}] in Buchreihenfolge -> Blob (Version 2)
+// book: {name, info, cover, meta}; songs: [{pkg, page, preview?, note?, versions?:[{pkg, note, preview?}]}] in Buchreihenfolge -> Blob (Version 2)
 export async function bookZip(book, songs) {
   const entries = [];
   const list = [];
   for (const [i, s] of songs.entries()) {
     const dir = `lieder/${String(i + 1).padStart(2, '0')}-${fileNameFor(s.pkg).replace(/\.mxl$/, '').toLowerCase()}`;
-    entries.push(...songDirEntries({ ...s.pkg, ...(s.page != null ? { page: s.page } : {}) }, dir, { preview: s.preview }));
-    list.push({ dir, title: s.pkg.title, ...(s.page != null ? { page: s.page } : {}) });
+    const page = s.page != null ? { page: s.page } : {};
+    entries.push(...songDirEntries({ ...s.pkg, ...page }, dir, { preview: s.preview }));
+    const versions = (s.versions || []).map((v, k) => {
+      const vdir = `${dir}-fassung-${k + 2}`;
+      entries.push(...songDirEntries({ ...v.pkg, ...page }, vdir, { preview: v.preview }));
+      return { dir: vdir, ...(v.note ? { note: v.note } : {}) };
+    });
+    list.push({ dir, title: s.pkg.title, ...page, ...(s.note ? { note: s.note } : {}), ...(versions.length ? { versions } : {}) });
   }
   let cover;
   if (book.cover) {

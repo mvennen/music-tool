@@ -852,7 +852,7 @@ function renderSongList() {
     const sub = [x.p.titleOriginal, x.p.composer].filter(Boolean).join(' · ');
     return head + `<li><button class="song${lib.song === x.e.title ? ' on' : ''}" data-song="${esc(x.e.title)}">
       <span class="no">${esc(no)}</span>
-      <span class="st"><b>${mark(x.e.title)}${x.e.fav ? ' <span class="fav" title="Favorit">★</span>' : ''}${pkg?.title === x.e.title ? ' <span class="pill small">offen</span>' : ''}</b><span class="mute">${mark(sub)}</span></span>
+      <span class="st"><b>${mark(x.e.title)}${x.e.fav ? ' <span class="fav" title="Favorit">★</span>' : ''}${pkg?.title === x.e.title ? ' <span class="pill small">offen</span>' : ''}${x.e.versions?.length > 1 ? ` <span class="pill small" title="${esc(x.e.versions.map(v => v.note || 'Version ' + v.id).join(' · '))}">${x.e.versions.length} Fassungen</span>` : ''}</b><span class="mute">${mark(sub)}</span></span>
       <span class="dots">${dots(x)}</span>
       <span class="best mute">${x.best ? `beste ${x.best} %` : 'neu'}</span></button></li>`;
   }).join('') || `<li class="mute empty">${libData.songs.length ? 'Kein Lied passt zur Suche und den Filtern.' : 'Noch keine Lieder. Lade eins mit „Lied öffnen“ oder lies ein Buch ein.'}</li>`;
@@ -888,6 +888,10 @@ function renderInfo() {
     + x.lv[k].map(l => `<button class="lv i-${k}${lib.pick.inst === k && lib.pick.level === l.level ? ' on' : ''}${x.done.has(k + ':' + l.level) ? ' done' : ''}" data-pick="${k}:${l.level}" title="${esc(l.name + (l.description ? ': ' + l.description : ''))}">${l.level}${l.kind === 'original' ? ' Original' : ''}</button>`).join('')
     + '</div></div>').join('');
   const lvName = x.lv[lib.pick.inst]?.find(l => l.level === lib.pick.level)?.name || '';
+  const vlabel = v => v.note || `Version ${v.id}`;
+  const fass = e.versions.length > 1 ? `<div class="arr"><span class="mute">Fassung</span><div class="lvbtns">`
+    + e.versions.map(v => `<button class="lv${v.id === e.active ? ' on' : ''}"${v.id === e.active ? ' aria-pressed="true"' : ` data-act="${esc(e.title)}" data-ver="${v.id}"`} title="${esc([v.pkg.source, v.note].filter(Boolean).join(' · '))}">${esc(vlabel(v))}</button>`).join('')
+    + '</div></div>' : '';
   const vlist = '<ul class="versions">' + e.versions.map(v => `<li${v.id === e.active ? ' class="on"' : ''}><span>Version ${v.id} · ${new Date(v.added).toLocaleDateString('de-DE')}`
     + `${v.pkg.source ? ' · ' + esc(v.pkg.source) : ''}${v.note ? ' · ' + esc(v.note) : ''}</span>`
     + (v.id === e.active ? '<b>aktiv</b>' : `<button class="small" data-act="${esc(e.title)}" data-ver="${v.id}">Aktiv setzen</button><button class="small" data-delver="${esc(e.title)}" data-ver="${v.id}">Löschen</button>`)
@@ -895,7 +899,7 @@ function renderInfo() {
   box.innerHTML = `<div class="infohead">${coverHtml(b || { name: e.title }, 'wide')}<div><h3>${esc(e.title)}</h3>
     <p class="mute">${esc([p.titleOriginal, p.composer].filter(Boolean).join(' · '))}</p>
     <p class="mute">${b ? esc(b.name) + (p.page ? ' · S. ' + p.page : '') : 'Ohne Buch'}</p></div></div>
-    ${arr || '<p class="mute">Dieses Lied hat kein Notenblatt.</p>'}
+    ${fass}${arr || '<p class="mute">Dieses Lied hat kein Notenblatt.</p>'}
     <button class="pri wide" data-openpick="${esc(e.title)}">Öffnen${lib.pick.level ? ` · ${INSTRUMENTS[lib.pick.inst]} Stufe ${lib.pick.level}${lvName ? ' (' + esc(lvName) + ')' : ''}` : ''}</button>
     <dl>${st ? `<dt>Länge</dt><dd>${st.measures} Takte · etwa ${fmtMin(st.minutes)} bei ${st.bpm} BPM</dd><dt>Noten</dt><dd>${st.notes} im Original (rechts ${st.right}, links ${st.left})</dd>` : ''}
     <dt>Geübt</dt><dd>${x.runs.length ? `${x.runs.length}× · beste ${x.best} % · ${Math.round(practice / 60)} min` : 'noch nicht'}</dd>
@@ -1088,7 +1092,10 @@ $('bookDl').onclick = async () => {
     for (const [i, { e, pkg: p }] of list.entries()) {
       $('bookMsg').textContent = `Packe Lied ${i + 1} von ${list.length} …`;
       const orig = originalLevel(p, packageInstruments(p)[0]);
-      out.push({ pkg: p, page: p.page ?? null, preview: orig ? await previewPng(orig.musicxml).catch(() => null) : null });
+      const act = e.versions?.find(v => v.id === e.active);
+      // weitere Versionen des Lieds kommen als Fassungen mit ins Buch
+      const versions = (e.versions || []).filter(v => v.id !== e.active).map(v => ({ pkg: toPackage(v.pkg), note: v.note || '' })).filter(v => v.pkg.levels.length);
+      out.push({ pkg: p, page: p.page ?? null, note: act?.note || '', versions, preview: orig ? await previewPng(orig.musicxml).catch(() => null) : null });
     }
     const b = (await bookShelf.get(name)) || { name };
     const blob = await bookZip({ name, info: $('bookInfo').value.trim() || b.info, cover: bookEdit.cover, meta: b.meta }, out);
@@ -1111,6 +1118,13 @@ async function importBook(files, say) {
     if (other?.book && other.book !== book.name) s.pkg = { ...s.pkg, title: `${s.pkg.title} (${book.meta?.short || book.name})` };
     const r = await library.put(s.pkg);
     if (r.isNew) fresh++;
+    if (s.note) await library.noteVersion(s.pkg.title, r.version, s.note);
+    // Weitere Fassungen werden Versionen desselben Lieds; aktiv bleibt die erste Fassung des Buchs
+    for (const v of s.versions || []) {
+      const rv = await library.put({ ...v.pkg, title: s.pkg.title });
+      if (v.note) await library.noteVersion(s.pkg.title, rv.version, v.note);
+    }
+    if (s.versions?.length) await library.setActive(s.pkg.title, r.version);
     await library.setMeta(s.pkg.title, { book: book.name, bookOrder: s.order });
   }
   if (songs[0] && !pkg) openPackage(songs[0].pkg);
