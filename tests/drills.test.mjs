@@ -35,3 +35,25 @@ test('Fingerübungen und Gleichmäßigkeit', () => {
   assert.equal(evenness([0, 500, 1000, 1500]).pct, 0);
   assert.equal(spider().length, 24); assert.equal(spider()[0].pitch, 41);
 });
+
+import { CAJON_GROOVES, SOUNDS, hitSound, cajonScore } from '../js/drills.js';
+import { classify } from '../js/dsp.js';
+test('Cajón-Grooves: Schläge im Takt, nur bekannte Schlagarten, aufsteigend', () => {
+  const ids = SOUNDS.map(s => s.id);
+  for (const g of CAJON_GROOVES) {
+    assert.ok(g.hits.every(h => h.t >= 0 && h.t < g.beats && ids.includes(h.voice)), g.id);
+    assert.equal(new Set(g.hits.map(h => h.t)).size, g.hits.length, g.id + ': zwei Schläge auf einmal');
+  }
+});
+test('hitSound: ohne Anlernen Bass/Slap nach Schwerpunkt, mit Anlernen nächste Nachbarn', () => {
+  assert.equal(hitSound([0, -2], {}, classify), 'bass');
+  assert.equal(hitSound([0, 1], {}, classify), 'slap');
+  const ex = { tip: [[0, 0], [0, 0.1], [0, -0.1]], slap: [[5, 5], [5, 5.1], [5, 4.9]] };
+  assert.equal(hitSound([0, 0.05], ex, classify), 'tip');
+});
+test('cajonScore zählt richtige Schlagarten', () => {
+  const t = [{ voice: 'bass', done: true, dev: 10, sound: 'bass' }, { voice: 'slap', done: true, dev: -10, sound: 'bass' }, { voice: 'tip' }];
+  const s = cajonScore(t);
+  assert.equal(s.hit, 2); assert.equal(s.right, 1); assert.equal(s.rightPct, 33);
+  assert.deepEqual(s.per.slap, { total: 1, hit: 1, right: 0 });
+});

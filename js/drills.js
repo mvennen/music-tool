@@ -136,3 +136,48 @@ export function spider(tuning = [40, 45, 50, 55, 59, 64], start = 1) {
   tuning.forEach((open, s) => { for (let f = start; f < start + 4; f++) out.push({ pitch: open + f, string: s, fret: f, finger: f - start + 1 }); });
   return out;
 }
+
+// ---------- Cajón ----------
+// Drei Schlagarten: Bass (Mitte der Schlagfläche, tief), Slap (Kante, hell und knallig), Tip (Fingerspitzen, leise).
+// Grooves sind allgemeine Grundmuster, Schläge in Vierteln ab Taktanfang.
+export const SOUNDS = [
+  { id: 'bass', name: 'Bass', key: 'B', how: 'Flache Hand in die Mitte, etwa eine Handbreit unter der Kante. Hand federnd zurückziehen.' },
+  { id: 'slap', name: 'Slap', key: 'S', how: 'Finger locker an die obere Kante, nur die Fingerglieder treffen. Klingt hell und knallig.' },
+  { id: 'tip', name: 'Tip', key: 'T', how: 'Nur die Fingerspitzen nahe der Kante, leise. Füllt die Lücken zwischen Bass und Slap.' },
+];
+const cj = spec => Object.entries(spec).flatMap(([voice, ts]) => ts.map(t => ({ t, voice }))).sort((a, b) => a.t - b.t);
+export const CAJON_GROOVES = [
+  { id: 'cj-bass', name: 'Nur Bass auf jedem Schlag', level: 1, beats: 4, hits: cj({ bass: [0, 1, 2, 3] }) },
+  { id: 'cj-bs', name: 'Bass 1 + 3, Slap 2 + 4', level: 1, beats: 4, hits: cj({ bass: [0, 2], slap: [1, 3] }) },
+  { id: 'cj-walzer', name: 'Walzer (3/4): Bass, Slap, Slap', level: 2, beats: 3, hits: cj({ bass: [0], slap: [1, 2] }) },
+  { id: 'cj-tips', name: 'Mit Tips auf „und“', level: 2, beats: 4, hits: cj({ bass: [0, 2], slap: [1, 3], tip: [0.5, 1.5, 2.5, 3.5] }) },
+  { id: 'cj-pop', name: 'Pop-Groove', level: 3, beats: 4, hits: cj({ bass: [0, 1.5, 2], slap: [1, 3], tip: [0.5, 2.5, 3.5] }) },
+  { id: 'cj-rock', name: 'Rock-Groove (doppelter Bass)', level: 3, beats: 4, hits: cj({ bass: [0, 2, 2.5], slap: [1, 3], tip: [0.5, 1.5, 3.5] }) },
+  { id: 'cj-68', name: '6/8: Bass, Tips, Slap', level: 3, beats: 3, hits: cj({ bass: [0], tip: [0.5, 1, 2, 2.5], slap: [1.5] }) },
+  { id: 'cj-332', name: '3-3-2 (Bass, Slap, Slap)', level: 4, beats: 4, hits: cj({ bass: [0], slap: [1.5, 3], tip: [0.5, 1, 2, 2.5, 3.5] }) },
+  { id: 'cj-16', name: 'Sechzehntel-Tips', level: 5, beats: 4, hits: cj({ bass: [0, 2], slap: [1, 3], tip: [0.25, 0.5, 0.75, 1.25, 1.5, 1.75, 2.25, 2.5, 2.75, 3.25, 3.5, 3.75] }) },
+  { id: 'cj-funk', name: 'Funk mit Synkopen', level: 5, beats: 4, hits: cj({ bass: [0, 0.75, 2.5], slap: [1, 3], tip: [0.25, 0.5, 1.5, 1.75, 2, 2.25, 3.25, 3.5, 3.75] }) },
+].sort((a, b) => a.level - b.level);
+
+// Klangart eines Schlags. Mit angelernten Beispielen (mind. zwei Arten) nächste Nachbarn,
+// sonst nur Bass/Slap über den Klangschwerpunkt (letztes Merkmal = log2(Schwerpunkt / 500 Hz)).
+export function hitSound(feat, examples, classify) {
+  const trained = Object.values(examples || {}).filter(l => l.length >= 3).length >= 2;
+  if (trained) return classify(feat, examples)?.label ?? null;
+  return feat[feat.length - 1] < -0.6 ? 'bass' : 'slap';
+}
+
+// Ergebnis mit Klang: getroffene Schläge, davon mit richtiger Schlagart, und Trefferquote je Schlagart
+export function cajonScore(targets) {
+  const s = rhythmScore(targets);
+  const per = {};
+  for (const t of targets) {
+    const p = per[t.voice] ||= { total: 0, hit: 0, right: 0 };
+    p.total++;
+    if (t.done) { p.hit++; if (t.sound === t.voice) p.right++; }
+  }
+  s.right = targets.filter(t => t.done && t.sound === t.voice).length;
+  s.rightPct = targets.length ? Math.round(100 * s.right / targets.length) : 0;
+  s.per = per;
+  return s;
+}
