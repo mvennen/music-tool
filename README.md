@@ -16,14 +16,16 @@
 - **Versionen:** Lädst du ein Lied mit gleichem Titel, aber anderem Inhalt, wird es eine neue Version. Unter „Details und Versionen“ wählst du die aktive oder löschst alte. Marken, Buch und Erfolge gehören zum Lied und bleiben.
 - **Liederbuch sichern:** „Liederbuch herunterladen“ speichert alle Lieder mit Versionen, Marken, Bücher mit Covern und Erfolge in einer ZIP-Datei (`liederbuch-Datum.zip`: `liederbuch.json` mit Büchern, Marken, Erfolgen und je Liedversion ein Liedpaket `.mxl`). Ältere `.json.gz`-Dateien lassen sich weiter einlesen. „Liederbuch einlesen“ führt so eine Datei mit dem Vorhandenen zusammen, z. B. auf einem anderen Rechner.
 - **Buchpaket:** Ein ganzes Notenbuch als eine Datei `.mxlbook` (ZIP mit Cover, Buchangaben, alle Lieder mit ihren Stufen, siehe unten). „Lied öffnen“ oder „Liederbuch einlesen“ erkennt es, legt das Buch an und speichert alle Lieder darin, in der Reihenfolge des Buchs mit Seitenzahl. „Buch bearbeiten“ › „Buch herunterladen“ packt ein Buch wieder als Buchpaket.
-- **Bücher:** In „Meine Lieder“ wählst du neben jedem Lied ein Buch aus oder legst dort gleich ein neues an. Jedes Buch hat Name, Infos (z. B. Autor, Verlag, Notizen) und optional ein Cover-Bild. Die Liste ist nach Büchern gruppiert, „Details“ zeigt pro Lied Takte, Länge, Noten, Stufen, wie oft gespielt, beste Trefferquote, Übungszeit und Marken.
+- **Bibliothek** (Knopf „Lieder“): links die Bücher mit Cover, Liedzahl, vorhandenen Instrumenten und Komplexität, Fortschritt (Anteil Lieder mit mindestens 90 %), dazu „Alle Lieder“, „Zuletzt geübt“, „Favoriten“, „Ohne Buch“. Bücher sortierst du nach Name, Komplexität, zuletzt geübt oder Fortschritt. In der Mitte die Lieder des Buchs mit Seitenzahl und je Instrument einer Punktreihe 1–10 (vorhandene Stufen, Ring = Original), sortierbar nach Buchreihenfolge, Titel, Komplexität, zuletzt geübt oder bester Quote. Rechts die Infos: Stufen zum Auswählen und Öffnen, Länge, Noten, Erfolge, Quelle, Liedtext, Buch, Favorit, Herunterladen, Löschen, Versionen. Die Suche (Taste `/`) durchsucht alle Bücher: Titel, Originaltitel, Komponist, Liedtext, Buch. Filter nach Instrument und höchster Komplexität. Auf schmalen Bildschirmen zeigt sie eine Spalte nach der anderen.
+- **Bücher:** Jedes Buch hat Name, Infos (z. B. Autor, Verlag, Notizen), Stichwörter und optional ein Cover-Bild; ohne Cover zeigt die Bibliothek ein farbiges Titelfeld.
+- **Instrumente und Komplexität:** Jedes Arrangement gehört zu einem Instrument (Klavier, Gitarre, Cajón) und hat eine Komplexität 1–10 (1 Melodie in Fünftonlage … 5 leichte Begleitung … 8 voller Klaviersatz). Hat ein Lied Arrangements für mehrere Instrumente, wählst du das Instrument über dem Stufen-Slider. Ältere Lieder mit Stufen 1–5 werden beim Laden umgerechnet: die App schätzt die Komplexität jeder Stufe aus den Noten (Töne pro Anschlag, beide Hände, Dichte, kurze Noten, Sprünge, Umfang; `js/complexity.js`), Fortschritt und gewählte Stufe bleiben erhalten.
 - **iPad/iPhone:** „iPad koppeln“ zeigt einen QR-Code. Mit der Kamera scannen, dann erscheint dasselbe Notenblatt auf dem iPad oder iPhone und läuft live mit (Stufe, Tonart, Position). Tippen auf eine Note dort springt am Laptop hin. Die Verbindung vermittelt der kostenlose PeerJS-Dienst, die Noten laufen direkt zwischen den Geräten (WebRTC).
 - **Fingersätze:** werden für das ganze Lied optimiert (Daumen-Untersatz, Übersetzen, Spreizungen, schwarze Tasten). Bei großen Sprüngen setzt die Hand um (Lagenwechsel), statt sich zu verbiegen; das kostet umso mehr, je weniger Zeit dafür bleibt. Fingersätze aus der Lied-Datei haben Vorrang. Tests: `node --test tests/*.test.mjs`.
 - **Handlagen vorab:** Bevor die Hand umsetzen muss, leuchten die fünf Tasten der nächsten Lage weiß (Tasten-LEDs und gestrichelt über der Bildschirm-Klaviatur, Fingerzahlen dazu). Beim Spielen etwa 1 Sekunde vorher (einstellbar, mindestens ein Schlag), beim Lernen ab dem letzten Ton der alten Lage. Die aktuelle Lage leuchtet schwach weiß (abschaltbar). Das SL-Display zeigt „Neue Lage / Daumen …“. Die Handspanne (Standard Oktave) stellst du in den Einstellungen ein.
 - Fehlt ein Ton, der zusammen mit anderen angeschlagen werden soll (Akkord), blinkt seine Tasten-LED.
 - Die nächsten Noten leuchten auf der Bildschirm-Klaviatur, auf den Tasten-LEDs (wenn das Keyboard im InControl-Modus ist) und das Display zeigt Titel und Takt.
 - **Notenblatt, Kombiniert oder Notenbahn** (umschaltbar): Im Notenblatt läuft ein Cursor mit, die Noten zum Anschlagen sind blau (rechts) bzw. grün (links). „Kombiniert“ zeigt beide Hände in einem Notensystem: die linke Hand wahlweise kompakt eine Oktave höher (Hinweis 8vb) oder in echter Tonhöhe. „Hände farbig“ färbt alle Noten zart in der Farbe ihrer Hand.
-- **Stufen-Slider:** Lieder bringen bis zu 5 vorab berechnete Stufen mit (1 Melodie, 2 Melodie + Bass, 3 Melodie + Akkorde, 4 Leichte Begleitung, 5 Original). Beim Wechsel (auch mit ↑/↓) bleibt man im selben Takt.
+- **Stufen-Slider:** wechselt zwischen den Arrangements des gewählten Instruments, von leicht bis zum Original (z. B. Melodie, Melodie + Bass, Melodie + Akkorde, Leichte Begleitung, Original). Beim Wechsel (auch mit ↑/↓) bleibt man im selben Takt.
 - **Tonart:** Neben dem Original bietet der Spieler jede Tonart an, die auf die 61 Tasten passt, die leichteren (weniger schwarze Tasten) zuerst, und transponiert selbst.
 - **Lage:** beide Hände oder eine Hand eine Oktave höher oder tiefer, Hände näher zusammen oder weiter auseinander. Angeboten wird nur, was auf die Tasten passt.
 - **Anhören:** spielt das Lied im eingestellten Tempo vor. Beim **Spielen** erklingt die Hand, die du gerade nicht spielst, als Begleitung.
@@ -48,18 +50,26 @@ cover.jpg, bilder/…            optional: Cover, Fotos der Vorlage
 
 `python3 tools/liedpaket.py --mxl lied.json lied.mxl [vorschau.png] [bilder…]` wandelt ein JSON-Lied in ein Paket.
 
-## Buchpaket (.mxlbook, Version 1)
+## Buchpaket (.mxlbook, Version 2)
 
-Ein Notenbuch zum Weitergeben: Buchangaben, Cover und je Lied ein Liedpaket. Die Datei ist ein ZIP mit der Endung `.mxlbook`; `.zip` wird ebenso gelesen.
+Ein Notenbuch zum Weitergeben: Buchangaben, Cover und je Lied ein Ordner, darin je Instrument die Arrangements als einzelne MusicXML-Dateien. Die Zahl vorn im Dateinamen ist die Komplexität 1–10. Die Datei ist ein ZIP mit der Endung `.mxlbook`; `.zip` wird ebenso gelesen.
 
 ```
-buch.json      {"format": "musiktool-buch", "version": 1, "title": "…",
-                "short", "subtitle", "author", "publisher", "number", "year", "ismn", "language", "info" (alle optional),
-                "cover": "cover.jpg",
-                "songs": [{"file": "lieder/01-….mxl", "title": "…", "page": 4}, …]}
-cover.jpg      Titelbild (jpg, png oder webp)
-lieder/*.mxl   Liedpakete (siehe oben), Reihenfolge wie in "songs"
+buch.json                         {"format": "musiktool-buch", "version": 2, "title": "…",
+                                   "short", "subtitle", "author", "publisher", "number", "year", "ismn", "language",
+                                   "tags", "info" (alle optional), "cover": "cover.jpg",
+                                   "songs": [{"dir": "lieder/01-…", "title": "…", "page": 4}, …]}
+cover.jpg                         Titelbild (jpg, png oder webp)
+lieder/01-titel/lied.json         Titel, Komponist, Tempo, Info, Liedtext …,
+                                  "arrangements": [{"instrument": "klavier", "level": 6, "kind": "original",
+                                                    "name": "Original", "file": "klavier/06-original.musicxml"}, …]
+lieder/01-titel/original.musicxml die Vorlage, wie im Buch
+lieder/01-titel/klavier/02-melodie.musicxml, klavier/06-original.musicxml …
+lieder/01-titel/gitarre/03-akkorde.musicxml …
+lieder/01-titel/vorschau.png, vorlage/… optional: Vorschaubild, Fotos der Vorlage
 ```
+
+`kind` ist `original`, `vereinfacht` (führt zum Original hin) oder `ausgebaut` (z. B. zusätzliche Begleitung). Bücher der Version 1 (`lieder/*.mxl`, je Lied ein Liedpaket) werden weiter gelesen; „Buch herunterladen“ schreibt Version 2.
 
 Steht ein Lied mit gleichem Titel schon in einem anderen Buch, wird es beim Einlesen ein eigenes Lied mit dem Kurznamen des Buchs im Titel, z. B. „Leise rieselt der Schnee (Weihnachtslieder 1)“; `short` ist dieser Kurzname (sonst der Buchtitel).
 

@@ -60,7 +60,9 @@
       <div class="seg wide" role="radiogroup" aria-label="Lage der linken Hand"><button data-combo="compact" title="Linke Hand eine (oder zwei) Oktaven höher notiert, Hinweis 8vb: wenig Hilfslinien">Kompakt 8vb</button><button data-combo="real" title="Echte Tonhöhe, tiefe Noten mit Hilfslinien">Echte Tonhöhe</button></div></div>
     <label class="check" id="colorBox" title="Alle Noten zart blau (rechts) und grün (links) wie die LEDs; die Noten, die dran sind, kräftig">
       <input type="checkbox" id="handColors"> Hände farbig</label>
-    <label class="field" id="levelBox">Stufe <b id="levelName">–</b><input id="level" type="range" min="0" max="4" step="1" value="0"></label>
+    <div class="field" id="instBox" hidden>Instrument
+      <div class="seg wide" id="instSeg" role="radiogroup" aria-label="Instrument"></div></div>
+    <label class="field" id="levelBox">Stufe <b id="levelName">–</b><input id="level" type="range" min="0" max="4" step="1" value="0" aria-label="Stufe (Komplexität 1–10)"></label>
     <label class="field" id="keyBox">Tonart <select id="keySel"></select></label>
     <label class="field" id="regBox">Lage <select id="regSel"></select></label>
     <div class="field" id="targetBox" title="Zieltempo dieses Lieds in Vierteln pro Minute (BPM). Vorgabe aus dem Lied; Tempowechsel im Lied werden mitgerechnet.">Zieltempo (BPM)
@@ -120,16 +122,38 @@
   <div class="row"><button id="slResync" title="Hilft, wenn nach dem Standby alle Tasten blau leuchten">Keyboard neu einrichten</button> <button id="diagCopy">Diagnose kopieren</button> <span class="mute" id="diagInfo"></span></div>
   <div class="row"><button id="clearProgress">Alle Erfolge löschen</button><button data-close class="pri">Fertig</button></div>
 </dialog>
-<dialog id="songsDlg">
-  <h2>Meine Lieder</h2>
-  <p class="mute">Jedes Lied, das du mit „Lied öffnen“ lädst, bleibt hier in diesem Browser gespeichert. Lädst du ein Lied mit gleichem Titel neu, wird es eine neue Version; unter „Details und Versionen“ wählst du die aktive. Mit der Auswahl neben einem Lied legst du es in ein Buch.</p>
-  <ul id="songList" class="list"></ul>
-  <div class="row"><label class="btn">Lied öffnen<input id="file2" type="file" accept=".mxl,.mxlbook,.json,.musicxml,.xml,.zip" hidden></label><button id="newBook">Neues Buch</button><button data-close class="pri">Schließen</button></div>
-  <div class="row"><button id="libExport" title="Alle Lieder als Liedpakete (.mxl) mit Versionen, dazu Marken, Bücher mit Covern und Erfolge, in einer ZIP-Datei">Liederbuch herunterladen</button><label class="btn" title="Eine heruntergeladene Liederbuch-Datei oder ein Buchpaket einlesen; vorhandene Lieder bleiben erhalten">Liederbuch einlesen<input id="libImport" type="file" accept=".zip,.mxlbook,.gz,.json,.mxl,application/zip,application/gzip,application/json" hidden></label><span id="libMsg" class="mute"></span></div>
+<dialog id="songsDlg" class="lib" aria-labelledby="libH">
+  <header class="libhead">
+    <button id="libBack" class="icon back" aria-label="Zurück">‹</button>
+    <h2 id="libH">Bibliothek</h2>
+    <label class="search"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="sr">Lieder suchen</span><input id="libSearch" type="search" placeholder="Lied, Originaltitel, Komponist, Liedtext, Buch …  ( / )" autocomplete="off"></label>
+    <div class="seg" id="libInstSeg" role="group" aria-label="Instrument"><button data-linst="" class="on">Alle</button><button data-linst="klavier">Klavier</button><button data-linst="gitarre">Gitarre</button><button data-linst="cajon">Cajón</button></div>
+    <label class="inl">Komplexität <select id="libMax"><option value="10">alle</option><option value="2">bis 2</option><option value="3">bis 3</option><option value="5">bis 5</option><option value="7">bis 7</option></select></label>
+    <button data-close class="icon" aria-label="Bibliothek schließen">✕</button>
+  </header>
+  <div class="libcols">
+    <nav class="libbooks" aria-label="Bücher">
+      <div class="colhead"><h3>Bücher</h3><select id="bookSort" aria-label="Bücher sortieren"><option value="name">Name</option><option value="cx">Komplexität</option><option value="recent">Zuletzt geübt</option><option value="progress">Fortschritt</option></select></div>
+      <ul id="bookList"></ul>
+      <button id="newBook">+ Neues Buch</button>
+    </nav>
+    <section class="libsongs" aria-labelledby="libTitle">
+      <div class="colhead"><h3 id="libTitle">Alle Lieder</h3><span id="libCount" class="mute"></span>
+        <select id="songSort" aria-label="Lieder sortieren"><option value="book">Buchreihenfolge</option><option value="title">Titel</option><option value="cx">Komplexität</option><option value="recent">Zuletzt geübt</option><option value="best">Bestes Ergebnis</option></select></div>
+      <ul id="songList"></ul>
+      <p class="mute small">Punkte: vorhandene Stufen 1–10 je Instrument, Ring = Original, hell = mit mindestens 90 % geschafft. Doppelklick oder Enter öffnet.</p>
+    </section>
+    <aside class="libinfo" id="libInfo" aria-label="Infos"></aside>
+  </div>
+  <footer class="libfoot row">
+    <label class="btn">Lied öffnen …<input id="file2" type="file" accept=".mxl,.mxlbook,.json,.musicxml,.xml,.zip" hidden></label>
+    <button id="libExport" title="Alle Lieder als Liedpakete (.mxl) mit Versionen, dazu Marken, Bücher mit Covern und Erfolge, in einer ZIP-Datei">Liederbuch herunterladen</button><label class="btn" title="Eine heruntergeladene Liederbuch-Datei oder ein Buchpaket einlesen; vorhandene Lieder bleiben erhalten">Liederbuch oder Buch einlesen<input id="libImport" type="file" accept=".zip,.mxlbook,.gz,.json,.mxl,application/zip,application/gzip,application/json" hidden></label><span id="libMsg" class="mute"></span>
+  </footer>
 </dialog>
 <dialog id="bookDlg">
   <h2 id="bookDlgTitle">Buch</h2>
   <label>Name <input id="bookName" placeholder="z. B. Ghibli Piano Collection"></label>
+  <label>Stichwörter <input id="bookTags" placeholder="z. B. Weihnachten, Gitarre (mit Komma trennen)"></label>
   <label>Infos <textarea id="bookInfo" rows="4" placeholder="Autor, Verlag, Schwierigkeit, Notizen …"></textarea></label>
   <div class="coverbox"><div id="coverPrev"></div><div class="row"><label class="btn">Cover wählen<input id="coverFile" type="file" accept="image/*" hidden></label><button id="coverDel">Cover entfernen</button></div></div>
   <p id="bookMsg" class="mute"></p>
