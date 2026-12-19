@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audio-Testseite</title>
+<!-- version:start -->
+<!-- version:end -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700;800&family=Red+Hat+Text:wght@400;600&family=Red+Hat+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f5fb,#0b1433);--panel:light-dark(#fff,#131f4a);--ink:light-dark(#0b1433,#eef1ff);--mute:light-dark(#55608a,#9aa6d6);--line:light-dark(#d9ddef,#26346b);--acc:#4fc1c6;--ok:#2fae6b;--bad:#e8452c;--warn:#e0a400;--c1:#4f8ef7;--c2:#e0a400;--c3:#b36ae2}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Red Hat Text",system-ui,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;padding:12px 16px;max-width:1400px;margin:0 auto}
+h1{font:800 28px/1.05 "Red Hat Display",sans-serif;margin:0}
+h2{font:700 18px/1.2 "Red Hat Display",sans-serif;margin:0 0 8px}
+p{margin:0 0 8px}.mute,.hint{color:var(--mute)}.hint{font-size:13px}
+.mono{font-family:"Red Hat Mono",ui-monospace,monospace;font-size:13px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,.btn{font:600 14px "Red Hat Text";min-height:36px;padding:6px 12px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
+button.pri{background:var(--acc);border-color:var(--acc);color:#0b1433}
+button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#0b1433}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+input,select{font:14px "Red Hat Text";padding:5px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+input[type=number]{width:76px}
+label{display:inline-flex;gap:6px;align-items:center}
+.pill{padding:3px 10px;border-radius:999px;border:1px solid var(--line);font-size:13px;background:var(--panel)}
+.pill.ok{border-color:var(--ok);color:var(--ok)}.pill.bad{border-color:var(--bad);color:var(--bad)}
+main{max-width:1400px;margin:0 auto;padding:0 16px 40px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:14px;margin-top:14px}
+.meter{height:14px;border-radius:7px;background:var(--bg);border:1px solid var(--line);overflow:hidden;position:relative}
+.meter b{position:absolute;inset:0 auto 0 0;width:0;background:linear-gradient(90deg,var(--ok) 70%,var(--warn) 85%,var(--bad));transition:width .05s}
+.meter i{position:absolute;top:0;bottom:0;width:2px;background:var(--ink);left:0}
+/* Stimmgerät */
+.tuner{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;align-items:center}
+.tuner .note{font:800 64px/1 "Red Hat Display";min-width:2.6ch;text-align:center}
+.tuner .note small{font-size:24px}
+.needle{position:relative;height:46px;border-radius:8px;background:var(--bg);border:1px solid var(--line)}
+.needle::before{content:"";position:absolute;left:50%;top:0;bottom:0;width:2px;background:var(--ok);opacity:.6}
+.needle span{position:absolute;bottom:2px;font:11px "Red Hat Mono";color:var(--mute);transform:translateX(-50%)}
+.needle b{position:absolute;top:4px;bottom:4px;width:6px;border-radius:3px;background:var(--mute);left:50%;transform:translateX(-50%);transition:left .08s}
+.needle b.in{background:var(--ok)}.needle b.off{background:var(--bad)}
+.strings{display:flex;gap:6px}
+.strings button{min-width:44px;justify-content:center}
+/* Griff */
+.chordWrap{display:grid;grid-template-columns:160px 1fr;gap:14px;align-items:start}
+.chords{display:flex;flex-wrap:wrap;gap:4px}
+.chords button{min-width:58px;justify-content:center;min-height:32px;padding:4px 8px}
+.verdict{font:800 26px "Red Hat Display"}
+.verdict.ok{color:var(--ok)}.verdict.bad{color:var(--bad)}
+.bars{display:grid;grid-template-columns:repeat(12,1fr);gap:3px;align-items:end;height:70px}
+.bars div{display:flex;flex-direction:column;justify-content:flex-end;height:100%;text-align:center;font:11px "Red Hat Mono";color:var(--mute)}
+.bars i{display:block;background:var(--mute);border-radius:3px 3px 0 0;min-height:1px}
+.bars i.exp{background:var(--acc)}
+.strState{font-family:"Red Hat Mono";font-size:13px}
+/* Schläge */
+.classes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.cls{border:2px solid var(--line);border-radius:10px;padding:8px;text-align:center}
+.cls h3{margin:0;font:700 16px "Red Hat Display"}
+.cls .n{font:800 30px "Red Hat Display"}
+.cls.flash{animation:flash .35s}
+@keyframes flash{from{background:var(--acc)}to{background:transparent}}
+.cls[data-c=bass]{border-color:var(--c1)}.cls[data-c=slap]{border-color:var(--c2)}.cls[data-c=tip]{border-color:var(--c3)}
+.log{font:12px/1.4 "Red Hat Mono";max-height:140px;overflow:auto;background:var(--bg);border-radius:8px;padding:6px 8px;border:1px solid var(--line)}
+/* Rhythmus */
+.beatline{position:relative;height:56px;border-radius:8px;background:var(--bg);border:1px solid var(--line)}
+.beatline::before{content:"";position:absolute;left:50%;top:0;bottom:0;width:2px;background:var(--ok)}
+.beatline .zone{position:absolute;top:0;bottom:0;background:color-mix(in srgb,var(--ok) 15%,transparent)}
+.beatline .dot{position:absolute;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:var(--acc);opacity:.9}
+.beatline .dot.old{opacity:.25}
+.beatline span{position:absolute;bottom:2px;font:11px "Red Hat Mono";color:var(--mute);transform:translateX(-50%)}
+.big{font:800 22px "Red Hat Display"}
+.beats{display:flex;gap:6px}
+.beats i{width:18px;height:18px;border-radius:50%;background:var(--line)}
+.beats i.on{background:var(--acc)}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Audio-Testseite</h1>
+    <p class="mute">Gitarre, Cajón und andere Instrumente über Mikrofon oder Audio-Interface ausprobieren. Nur zum Testen, nichts hier ändert den Spieler.</p>
+  </div>
+  <div class="row">
+    <span id="state" class="pill">aus</span>
+    <a class="btn" href="./">Zum Spieler</a>
+  </div>
+</header>
+<main>
+<div class="grid">
+  <section class="card" aria-labelledby="hIn">
+    <h2 id="hIn">1 · Eingang</h2>
+    <div class="row">
+      <button id="start" class="pri">Mikrofon starten</button>
+      <label>Eingang <select id="device"><option value="">Standard</option></select></label>
+      <label>Kanal <select id="channel"><option value="-1">beide gemischt</option><option value="0">1 (links)</option><option value="1">2 (rechts)</option></select></label>
+    </div>
+    <div class="meter" title="Pegel"><b id="lvl"></b><i id="peak"></i></div>
+    <p id="inInfo" class="hint">Chrome fragt beim Start nach dem Mikrofon. Für eine E-Gitarre das Audio-Interface wählen und den Kanal, an dem die Gitarre steckt. Echo-Unterdrückung, Rauschfilter und Pegelautomatik sind aus.</p>
+  </section>
+
+  <section class="card" aria-labelledby="hTun">
+    <h2 id="hTun">2 · Stimmgerät (Einzelton)</h2>
+    <div class="tuner">
+      <div class="note" id="tNote" aria-live="polite">–</div>
+      <div>
+        <div class="needle"><b id="tNeedle"></b><span style="left:0%;transform:none;padding-left:4px">−50</span><span style="left:50%">0</span><span style="left:100%;transform:translateX(-100%);padding-right:4px">+50 Cent</span></div>
+        <p class="mono" id="tInfo">–</p>
+      </div>
+    </div>
+    <div class="row">
+      <span class="hint">Saite:</span>
+      <div class="strings" id="strings"></div>
+      <label>A4 = <input id="a4" type="number" value="440" min="415" max="466" step="1"> Hz</label>
+    </div>
+    <p class="hint">Erkennt einen Ton zur Zeit (Gitarre, Xylophon, Gesang). Klarheit unter 0,8 heißt: kein sauberer Ton.</p>
+  </section>
+
+  <section class="card" aria-labelledby="hCh">
+    <h2 id="hCh">3 · Griff prüfen (Gitarre)</h2>
+    <div class="chords" id="chords" role="radiogroup" aria-label="Griff"></div>
+    <div class="chordWrap">
+      <div id="chordSvg"></div>
+      <div>
+        <div class="verdict" id="chVerdict" aria-live="polite">Griff anschlagen …</div>
+        <p class="strState" id="chStrings"></p>
+        <p class="mono" id="chFree">Frei erkannt: –</p>
+        <div class="bars" id="bars" aria-hidden="true"></div>
+        <div class="row">
+          <label title="Wie deutlich ein Ton über dem Grundrauschen liegen muss">Strenge <input id="strict" type="range" min="2" max="12" step="0.5" value="4"> <span id="strictV" class="mono">4</span></label>
+        </div>
+      </div>
+    </div>
+    <p class="hint">Die Seite weiß, welcher Griff kommen soll, und prüft nach jedem Anschlag Saite für Saite, ob der Ton klingt (Grün = da, Rot = fehlt oder gedämpft). Darunter die zwölf Tonklassen, die erwarteten hervorgehoben.</p>
+  </section>
+
+  <section class="card" aria-labelledby="hHit">
+    <h2 id="hHit">4 · Schläge (Cajón)</h2>
+    <div class="classes" id="classes"></div>
+    <div class="row">
+      <label>Empfindlichkeit <input id="sens" type="range" min="0.5" max="3" step="0.1" value="1"></label>
+      <button id="resetCls">Angelerntes löschen</button>
+      <span id="hitCount" class="mono">0 Schläge</span>
+    </div>
+    <div class="log" id="hitLog" aria-live="polite"></div>
+    <p class="hint">Erst je Schlagart „Anlernen“ drücken und 8-mal so schlagen, danach zeigt die Seite bei jedem Schlag, was sie erkannt hat. Das Angelernte bleibt im Browser gespeichert.</p>
+  </section>
+
+  <section class="card" aria-labelledby="hRh">
+    <h2 id="hRh">5 · Rhythmus</h2>
+    <div class="row">
+      <button id="metro">Metronom starten</button>
+      <label>Tempo <input id="bpm" type="number" value="80" min="30" max="240"> BPM</label>
+      <label>Taktart <select id="meter"><option value="4">4/4</option><option value="3">3/4</option><option value="2">2/4</option><option value="6">6/8</option></select></label>
+      <label><input id="metroSound" type="checkbox" checked> Klick hörbar</label>
+      <div class="beats" id="beats" aria-hidden="true"></div>
+    </div>
+    <div class="beatline" id="beatline"><span style="left:8%">zu früh</span><span style="left:50%">0</span><span style="left:92%">zu spät</span></div>
+    <div class="row"><span class="big" id="rhStat">–</span><span class="mono" id="rhDetail"></span><button id="rhReset">Zurücksetzen</button></div>
+    <p class="hint">Klopfen, klatschen oder schlagen im Takt. Jeder Punkt ist ein Schlag; grün hinterlegt ist ±40 ms (gilt als genau). Die gemessene Latenz wird abgezogen.</p>
+  </section>
+
+  <section class="card" aria-labelledby="hLat">
+    <h2 id="hLat">6 · Latenz</h2>
+    <p>Gemessene Gesamtlatenz: <b class="big" id="latV">–</b></p>
+    <div class="row">
+      <button id="latSpk">Mit Lautsprecher messen</button>
+      <button id="latTap" title="Metronom starten und 16 Schläge mitklopfen; der Durchschnitt wird als Latenz übernommen">Aus dem Mitklopfen übernehmen</button>
+      <label>von Hand <input id="latMan" type="number" min="0" max="400" step="1"> ms</label>
+    </div>
+    <p class="mono" id="latInfo"></p>
+    <p class="hint">Mit Lautsprecher: Lautsprecher laut, Mikrofon frei, kurz still sein; die Seite spielt 8 Klicks und misst, wann sie wieder ankommen. Mit Kopfhörer: Metronom starten, 16-mal genau im Takt klopfen, dann „Aus dem Mitklopfen übernehmen“.</p>
+  </section>
+</div>
+</main>
+
+<script type="module">
+import { AudioIn, listInputs, loadAudioPrefs, saveAudioPrefs } from './js/audioin.js';
+import { detectPitch, magnitudes, checkNotes, chroma, matchChord, OnsetDetector, hitFeatures, classify, rms, hzToMidi, midiToHz, midiName, pcName } from './js/dsp.js';
+import { CHORDS, STANDARD, STRING_NAMES, chordNotes, chordSvg, TEMPLATES } from './js/guitar.js';
+
+const $ = id => document.getElementById(id);
+const audio = new AudioIn();
+const prefs = loadAudioPrefs();
+let det = null, hits = 0, peakHold = 0;
+
+// ---------- 1 · Eingang ----------
+async function fillDevices() {
+  const list = await listInputs().catch(() => []);
+  const sel = $('device'), cur = sel.value || prefs.deviceId || '';
+  sel.innerHTML = '<option value="">Standard</option>' + list.map(d => `<option value="${d.id}">${d.label.replace(/</g, '&lt;')}</option>`).join('');
+  if ([...sel.options].some(o => o.value === cur)) sel.value = cur;
+}
+$('channel').value = String(prefs.channel ?? -1);
+fillDevices();
+navigator.mediaDevices?.addEventListener?.('devicechange', fillDevices);
+
+async function start() {
+  try {
+    $('state').textContent = 'startet …';
+    const s = await audio.start({ deviceId: $('device').value || undefined, channel: +$('channel').value });
+    await fillDevices();
+    $('device').value = s.deviceId || $('device').value;
+    det = null; // wird mit dem ersten Datenblock angelegt, damit die Sample-Nummern stimmen
+    $('state').textContent = 'läuft'; $('state').className = 'pill ok';
+    $('start').textContent = 'Stoppen';
+    const r = audio.reported;
+    $('inInfo').textContent = `${audio.label} · ${audio.sampleRate} Hz · ${s.channelCount || '?'} Kanal/Kanäle · Browser meldet: Eingang ${(r.input * 1000).toFixed(0)} ms, Ausgang ${((r.output || r.base) * 1000).toFixed(0)} ms`;
+    saveAudioPrefs({ deviceId: $('device').value, channel: +$('channel').value });
+    loop();
+  } catch (e) {
+    $('state').textContent = 'Fehler'; $('state').className = 'pill bad';
+    $('inInfo').textContent = 'Konnte den Eingang nicht öffnen: ' + e.message;
+  }
+}
+$('start').onclick = async () => {
+  if (audio.ctx) { stopMetro(); await audio.stop(); $('state').textContent = 'aus'; $('state').className = 'pill'; $('start').textContent = 'Mikrofon starten'; return; }
+  start();
+};
+$('device').onchange = () => { if (audio.ctx) start(); };
+$('channel').onchange = () => { audio.setChannel(+$('channel').value); saveAudioPrefs({ channel: +$('channel').value }); };
+
+audio.addEventListener('data', e => {
+  if (!det) { det = new OnsetDetector(audio.sampleRate, { sensitivity: +$('sens').value }); det.frame = e.detail.frame; }
+  for (const o of det.push(e.detail.data)) onHit(o);
+});
+
+// ---------- Anzeige-Schleife: Pegel, Stimmgerät, Tonklassen ----------
+let lastTick = 0;
+function loop(now = 0) {
+  if (!audio.ctx) return;
+  requestAnimationFrame(loop);
+  const buf = audio.read(2048);
+  const level = rms(buf);
+  const db = Math.max(-60, 20 * Math.log10(level + 1e-9));
+  let pk = 0; for (const v of buf) pk = Math.max(pk, Math.abs(v));
+  peakHold = Math.max(pk, peakHold * 0.97);
+  $('lvl').style.width = ((db + 60) / 60 * 100) + '%';
+  $('peak').style.left = Math.min(99, (Math.max(-60, 20 * Math.log10(peakHold + 1e-9)) + 60) / 60 * 100) + '%';
+  if (now - lastTick < 60) return;
+  lastTick = now;
+  tune(buf, level);
+  liveChroma();
+}
+
+// ---------- 2 · Stimmgerät ----------
+$('a4').value = prefs.a4 || 440;
+$('a4').onchange = () => saveAudioPrefs({ a4: +$('a4').value });
+let target = null;
+$('strings').innerHTML = STANDARD.map((m, i) => `<button data-m="${m}" aria-pressed="false" title="${midiName(m)}">${STRING_NAMES[i]}</button>`).join('');
+$('strings').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const on = b.getAttribute('aria-pressed') !== 'true';
+  $('strings').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', 'false'));
+  b.setAttribute('aria-pressed', on); target = on ? +b.dataset.m : null;
+};
+let smooth = null;
+function tune(buf, level) {
+  const a4 = +$('a4').value || 440;
+  const { hz, clarity } = level > 0.003 ? detectPitch(buf, audio.sampleRate) : { hz: 0, clarity: 0 };
+  if (!hz || clarity < 0.8) { $('tNeedle').className = ''; $('tInfo').textContent = level > 0.003 ? `kein klarer Ton (Klarheit ${clarity.toFixed(2)})` : 'still'; smooth = null; return; }
+  const m = hzToMidi(hz, a4);
+  smooth = smooth == null || Math.abs(m - smooth) > 0.5 ? m : smooth * 0.7 + m * 0.3;
+  const ref = target ?? Math.round(smooth);
+  const cents = (smooth - ref) * 100;
+  $('tNote').innerHTML = midiName(ref).replace(/(\d+)$/, '<small>$1</small>');
+  const n = $('tNeedle');
+  n.style.left = Math.max(2, Math.min(98, 50 + cents)) + '%';
+  n.className = Math.abs(cents) < 5 ? 'in' : Math.abs(cents) > 25 ? 'off' : '';
+  $('tInfo').textContent = `${hz.toFixed(2)} Hz · ${cents >= 0 ? '+' : ''}${cents.toFixed(0)} Cent · Klarheit ${clarity.toFixed(2)}${target ? ' · Ziel ' + midiName(target) + ' (' + midiToHz(target, a4).toFixed(2) + ' Hz)' : ''}`;
+}
+
+// ---------- 3 · Griff prüfen ----------
+let chord = CHORDS.find(c => c.name === (prefs.chord || 'G')) || CHORDS[0];
+$('chords').innerHTML = CHORDS.map(c => `<button role="radio" data-c="${c.name}" aria-pressed="${c === chord}">${c.name}</button>`).join('');
+$('chords').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  chord = CHORDS.find(c => c.name === b.dataset.c);
+  $('chords').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+  saveAudioPrefs({ chord: chord.name });
+  drawChord(); $('chVerdict').textContent = 'Griff anschlagen …'; $('chVerdict').className = 'verdict'; $('chStrings').textContent = '';
+};
+function drawChord(state = []) { $('chordSvg').innerHTML = chordSvg(chord, { state }); }
+drawChord();
+$('strict').value = prefs.strict || 4; $('strictV').textContent = $('strict').value;
+$('strict').oninput = () => { $('strictV').textContent = $('strict').value; saveAudioPrefs({ strict: +$('strict').value }); };
+$('bars').innerHTML = Array.from({ length: 12 }, (_, i) => `<div><i></i>${pcName(i)}</div>`).join('');
+
+const CH_N = 8192;
+function liveChroma() {
+  if (!audio.ctx || rms(audio.read(2048)) < 0.003) return;
+  const mag = magnitudes(audio.read(CH_N), CH_N);
+  const c = chroma(mag, audio.sampleRate, CH_N);
+  const exp = new Set(chordNotes(chord).map(x => x.midi % 12));
+  const max = Math.max(...c) || 1;
+  $('bars').querySelectorAll('i').forEach((el, i) => { el.style.height = (c[i] / max * 100) + '%'; el.classList.toggle('exp', exp.has(i)); });
+}
+function checkChordAt(frame) {
+  // Fenster ab 30 ms nach dem Anschlag (der Anschlag selbst ist Geräusch), Länge 8192 Samples ≈ 170 ms
+  const from = frame + Math.round(0.03 * audio.sampleRate);
+  const wait = (from + CH_N - audio.end) / audio.sampleRate * 1000 + 20;
+  setTimeout(() => {
+    const buf = audio.read(CH_N, from);
+    if (rms(buf) < 0.003) return;
+    const mag = magnitudes(buf, CH_N);
+    const notes = chordNotes(chord);
+    const res = checkNotes(mag, audio.sampleRate, CH_N, notes.map(x => x.midi), { minSalience: +$('strict').value });
+    const state = [];
+    notes.forEach((x, i) => { state[x.string] = res.notes[i].ok ? 'ok' : 'miss'; });
+    drawChord(state);
+    const miss = notes.filter((x, i) => !res.notes[i].ok);
+    const v = $('chVerdict');
+    v.textContent = miss.length ? `${miss.length} von ${notes.length} Saiten fehlen` : `${chord.name} sauber!`;
+    v.className = 'verdict ' + (miss.length ? 'bad' : 'ok');
+    $('chStrings').textContent = notes.map((x, i) => `${STRING_NAMES[x.string]} ${midiName(x.midi)}: ${res.notes[i].ok ? '✓' : '✗'} (${res.notes[i].salience.toFixed(1)})`).join(' · ');
+    const free = matchChord(res.chroma, TEMPLATES);
+    $('chFree').textContent = `Frei erkannt: ${free.name} (Ähnlichkeit ${(free.sim * 100).toFixed(0)} %) · Anteil Akkordtöne ${(res.inChord * 100).toFixed(0)} %`;
+  }, Math.max(0, wait));
+}
+
+// ---------- 4 · Schläge ----------
+const CLASSES = [{ id: 'bass', name: 'Bass' }, { id: 'slap', name: 'Slap' }, { id: 'tip', name: 'Tip' }];
+let examples = prefs.hitExamples || {};
+let training = null; // {id, left}
+const counts = {};
+function drawClasses() {
+  $('classes').innerHTML = CLASSES.map(c => `<div class="cls" data-c="${c.id}"><h3>${c.name}</h3><div class="n" id="n-${c.id}">${counts[c.id] || 0}</div>
+    <button data-train="${c.id}" ${training?.id === c.id ? 'aria-pressed="true"' : ''}>${training?.id === c.id ? `noch ${training.left} …` : 'Anlernen'}</button>
+    <div class="hint">${(examples[c.id] || []).length} Beispiele</div></div>`).join('');
+}
+drawClasses();
+$('classes').onclick = e => {
+  const b = e.target.closest('[data-train]'); if (!b) return;
+  training = training?.id === b.dataset.train ? null : { id: b.dataset.train, left: 8 };
+  if (training) examples[training.id] = [];
+  drawClasses();
+};
+$('resetCls').onclick = () => { examples = {}; saveAudioPrefs({ hitExamples: examples }); Object.keys(counts).forEach(k => delete counts[k]); drawClasses(); };
+$('sens').oninput = () => { if (det) det.sensitivity = +$('sens').value; };
+function logHit(text) {
+  const l = $('hitLog');
+  l.insertAdjacentHTML('afterbegin', `<div>${text}</div>`);
+  while (l.children.length > 60) l.lastChild.remove();
+}
+
+function onHit(o) {
+  hits++;
+  $('hitCount').textContent = hits + ' Schläge';
+  const t = o.frame / audio.sampleRate;
+  rhythmHit(t);
+  latencyHit(t);
+  checkChordAt(o.frame);
+  // Klangfarbe aus den 40 ms nach dem Anschlag, wenn sie da sind
+  const n = Math.round(0.04 * audio.sampleRate);
+  setTimeout(() => {
+    const f = hitFeatures(audio.read(n, o.frame), audio.sampleRate);
+    if (training) {
+      (examples[training.id] ||= []).push(f);
+      if (--training.left <= 0) { training = null; saveAudioPrefs({ hitExamples: examples }); }
+      drawClasses();
+      logHit(`${t.toFixed(3)} s · Stärke ${o.strength.toFixed(1)} · angelernt`);
+      return;
+    }
+    const c = classify(f, examples);
+    if (c) {
+      counts[c.label] = (counts[c.label] || 0) + 1;
+      const el = $('classes').querySelector(`[data-c="${c.label}"]`);
+      $('n-' + c.label).textContent = counts[c.label];
+      el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+    }
+    logHit(`${t.toFixed(3)} s · Stärke ${o.strength.toFixed(1)}${c ? ` · ${CLASSES.find(x => x.id === c.label).name} (Abstand ${c.dist.toFixed(2)}, Vorsprung ${isFinite(c.margin) ? c.margin.toFixed(2) : '–'})` : ''}`);
+  }, 60);
+}
+
+// ---------- 5 · Rhythmus ----------
+let metro = null; // {start, beat, timer, next}
+const offsets = [];
+const latency = () => (prefs.latencyMs || 0) / 1000;
+function drawBeats(n, on = -1) { $('beats').innerHTML = Array.from({ length: n }, (_, i) => `<i class="${i === on ? 'on' : ''}"></i>`).join(''); }
+drawBeats(4);
+function startMetro() {
+  if (!audio.ctx) return;
+  const beat = 60 / (+$('bpm').value || 80) * (+$('meter').value === 6 ? 0.5 : 1);
+  const per = +$('meter').value;
+  metro = { start: audio.ctx.currentTime + 0.2, beat, per, next: 0 };
+  const sched = () => {
+    if (!metro) return;
+    while (metro.start + metro.next * metro.beat < audio.ctx.currentTime + 0.15) {
+      const i = metro.next, at = metro.start + i * metro.beat;
+      if ($('metroSound').checked) audio.click(at, { freq: i % per ? 1500 : 2400, gain: i % per ? 0.35 : 0.6 });
+      setTimeout(() => metro && drawBeats(per, i % per), Math.max(0, (at - audio.ctx.currentTime) * 1000));
+      metro.next++;
+    }
+    metro.timer = setTimeout(sched, 40);
+  };
+  sched();
+  $('metro').textContent = 'Metronom stoppen'; $('metro').setAttribute('aria-pressed', 'true');
+}
+function stopMetro() { if (metro) clearTimeout(metro.timer); metro = null; $('metro').textContent = 'Metronom starten'; $('metro').setAttribute('aria-pressed', 'false'); }
+$('metro').onclick = () => metro ? stopMetro() : startMetro();
+$('bpm').onchange = $('meter').onchange = () => { drawBeats(+$('meter').value); if (metro) { stopMetro(); startMetro(); } };
+$('rhReset').onclick = () => { offsets.length = 0; drawRhythm(); };
+const WIN = 0.15; // Anzeige ±150 ms
+function rhythmHit(t) {
+  if (!metro) return;
+  const rel = t - latency() - metro.start;
+  const k = Math.round(rel / metro.beat);
+  if (k < 0) return;
+  const off = rel - k * metro.beat;
+  if (Math.abs(off) > metro.beat / 2 - 0.01) return;
+  offsets.push(off);
+  if (offsets.length > 32) offsets.shift();
+  drawRhythm();
+}
+function drawRhythm() {
+  const bl = $('beatline');
+  bl.querySelectorAll('.dot,.zone').forEach(x => x.remove());
+  const z = document.createElement('div'); z.className = 'zone';
+  z.style.left = (50 - 0.04 / WIN * 50) + '%'; z.style.width = (0.04 / WIN * 100) + '%'; bl.prepend(z);
+  offsets.forEach((o, i) => {
+    const d = document.createElement('div');
+    d.className = 'dot' + (i < offsets.length - 4 ? ' old' : '');
+    d.style.left = Math.max(1, Math.min(99, 50 + o / WIN * 50)) + '%';
+    bl.append(d);
+  });
+  if (!offsets.length) { $('rhStat').textContent = '–'; $('rhDetail').textContent = ''; return; }
+  const last = offsets[offsets.length - 1];
+  const mean = offsets.reduce((a, b) => a + b, 0) / offsets.length;
+  const sd = Math.sqrt(offsets.reduce((a, b) => a + (b - mean) ** 2, 0) / offsets.length);
+  const exact = offsets.filter(o => Math.abs(o) <= 0.04).length;
+  $('rhStat').textContent = Math.abs(last) <= 0.04 ? 'genau' : last < 0 ? `${Math.round(-last * 1000)} ms zu früh` : `${Math.round(last * 1000)} ms zu spät`;
+  $('rhDetail').textContent = `${offsets.length} Schläge · ${Math.round(exact / offsets.length * 100)} % genau · Mittel ${mean >= 0 ? '+' : ''}${Math.round(mean * 1000)} ms · Streuung ±${Math.round(sd * 1000)} ms`;
+}
+
+// ---------- 6 · Latenz ----------
+function showLatency() { $('latV').textContent = prefs.latencyMs != null ? prefs.latencyMs + ' ms' : 'noch nicht gemessen'; $('latMan').value = prefs.latencyMs ?? ''; }
+function setLatency(ms) { prefs.latencyMs = Math.round(ms); saveAudioPrefs({ latencyMs: prefs.latencyMs }); showLatency(); }
+showLatency();
+$('latMan').onchange = () => setLatency(+$('latMan').value || 0);
+let latRun = null; // {clicks:[t], found:[]}
+$('latSpk').onclick = () => {
+  if (!audio.ctx) return ($('latInfo').textContent = 'Erst oben den Eingang starten.');
+  stopMetro();
+  const t0 = audio.ctx.currentTime + 0.4;
+  latRun = { clicks: Array.from({ length: 8 }, (_, i) => t0 + i * 0.6), found: [] };
+  latRun.clicks.forEach(t => audio.click(t, { gain: 1, freq: 2000 }));
+  $('latInfo').textContent = 'misst … bitte still sein';
+  setTimeout(() => {
+    const f = latRun.found.sort((a, b) => a - b);
+    if (f.length < 4) { $('latInfo').textContent = `Nur ${f.length} von 8 Klicks gehört. Lautsprecher lauter oder Empfindlichkeit (Schläge) höher stellen.`; latRun = null; return; }
+    const med = f[Math.floor(f.length / 2)];
+    $('latInfo').textContent = `${f.length} von 8 Klicks gehört: ${f.map(x => Math.round(x * 1000)).join(', ')} ms → Median ${Math.round(med * 1000)} ms`;
+    setLatency(med * 1000);
+    latRun = null;
+  }, 0.4 * 1000 + 8 * 600 + 500);
+};
+function latencyHit(t) {
+  if (!latRun) return;
+  const c = latRun.clicks.filter(x => t > x && t - x < 0.35).pop();
+  if (c != null) latRun.found.push(t - c);
+}
+$('latTap').onclick = () => {
+  if (offsets.length < 8) return ($('latInfo').textContent = 'Erst Metronom starten und mindestens 8-mal mitklopfen.');
+  const mean = offsets.reduce((a, b) => a + b, 0) / offsets.length;
+  setLatency((prefs.latencyMs || 0) + mean * 1000);
+  $('latInfo').textContent = `Aus ${offsets.length} Schlägen übernommen (Abweichung im Mittel ${Math.round(mean * 1000)} ms).`;
+  offsets.length = 0; drawRhythm();
+};
+</script>
+</body>
+</html>

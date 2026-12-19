@@ -109,6 +109,10 @@ und in Chrome `http://localhost:8000` öffnen.
 
 `sl-mk3.html` (im Menü „SL MK3 Testseite“) zeigt das SL MkIII 61 mit allen Bedienelementen, zeigt eingehende MIDI-Daten live an und kann alles ansteuern: LED-Farben (Palette per Note/CC oder RGB per SysEx), Tasten-LEDs, Displays, Hinweistexte, rohe Nachrichten, dazu ein MIDI-Protokoll und ein LED-Nummern-Scanner. Nur zum Ausprobieren, unabhängig vom Spieler.
 
+## Audio-Testseite
+
+`audio.html` (im Menü „Audio-Testseite“) probiert die Erkennung über Mikrofon oder Audio-Interface aus, als Vorstufe für Gitarre, Cajón und Xylophon im Spieler: Eingang und Kanal wählen (Echo-Unterdrückung, Rauschfilter und Pegelautomatik aus), Stimmgerät (McLeod-Tonhöhe), Griff prüfen (die Seite kennt den erwarteten Gitarrengriff und prüft nach jedem Anschlag Saite für Saite, dazu freie Akkorderkennung über Tonklassen), Schläge erkennen und nach Anlernen als Bass, Slap oder Tip einordnen, Rhythmus zum Metronom (zu früh / zu spät) und Latenz messen. Einstellungen, Angelerntes und Latenz bleiben im Browser (`musiktool:v1:audio`). Die Auswertung steckt in `js/dsp.js` (ohne Abhängigkeiten, Tests in `tests/dsp.test.mjs`), Griffe in `js/guitar.js`, der Eingang in `js/audioin.js`.
+
 ## FM-1-Synth
 
 Unter `fm1/` läuft die Klang-Engine des M-VAVE FM-1 plus ein Supersaw-/8-Bit-Synth, voll gemappt auf das SL MkIII. Details in [fm1/README.md](fm1/README.md).
