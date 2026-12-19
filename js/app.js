@@ -7,7 +7,7 @@ import { FretboardView } from './fretboard.js';
 import { MicListener } from './miclisten.js';
 import { SheetView } from './sheet.js';
 import { addFingering } from './fingering.js';
-import { handPositions, positionsAt } from './handpos.js';
+import { handPositions, positionsAt, jumpSpots } from './handpos.js';
 import { noteName } from './song.js';
 import { toPackage, levelSong, checkPackage, KEY_RANGE, readSongFile, songContainer, fileNameFor, INSTRUMENTS, instrumentOf, packageInstruments, instrumentLevels, originalLevel } from './songfile.js';
 import { previewPng } from './preview.js';
@@ -223,6 +223,7 @@ function showLevel(keepPlace) {
   const song = levelSong(pkg, lv, tr);
   addFingering(song, { span: cfg.handSpan });
   song.handPos = handPositions(song, { span: cfg.handSpan });
+  player.jumps = jumpSpots(song.handPos);
   player.target = (songPrefs.get(pkg.title) || {}).target || null;
   player.load(song);
   document.body.classList.toggle('guitar', song.instrument === 'gitarre');
@@ -401,17 +402,31 @@ player.addEventListener('wrong', e => {
   setTimeout(() => { litKeys.delete(e.detail); midi.keyLed(e.detail, 0); update(); }, 350);
 });
 player.addEventListener('finished', () => {
-  midi.notify('Geschafft!', statsText());
+  midi.notify(player.drill ? 'Runde geschafft' : 'Geschafft!', statsText());
   saveProgress();
+  // Sprünge üben läuft in Schleife: nach kurzer Pause wieder von vorn
+  if (player.drill) setTimeout(() => { if (player.drill) player.seek(0); }, 800);
 });
 
 // ---------- Bedienung ----------
 document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => {
   document.querySelectorAll('[data-mode]').forEach(x => x.classList.toggle('on', x === b));
+  if (player.drill && b.dataset.mode !== 'learn') setDrill(false);
   player.setMode(b.dataset.mode);
   cfg = settings.set({ mode: b.dataset.mode });
   $('play').disabled = b.dataset.mode === 'learn' || !player.song;
 });
+// Sprünge üben: nur der letzte Ton vor und der erste nach jedem Lagenwechsel, im Lernmodus, in Schleife
+function setDrill(on) {
+  if (on && !player.jumps.some(j => player.hands.includes(j.hand))) { midi.notify('Keine Sprunge', 'in dieser Stufe'); on = false; }
+  player.setDrill(on);
+  $('drillBtn').classList.toggle('on', on);
+  $('drillBtn').setAttribute('aria-pressed', String(on));
+  if (on) document.querySelectorAll('[data-mode]').forEach(x => x.classList.toggle('on', x.dataset.mode === 'learn'));
+  $('play').disabled = player.mode === 'learn' || !player.song;
+  update();
+}
+$('drillBtn').onclick = () => setDrill(!player.drill);
 document.querySelectorAll('[data-hands]').forEach(b => b.onclick = () => {
   document.querySelectorAll('[data-hands]').forEach(x => x.classList.toggle('on', x === b));
   player.setHands(b.dataset.hands.split(''));
@@ -532,7 +547,8 @@ function syncLeds() {
     litKeys.set(p, c);
   }
 }
-const statsText = () => player.mode === 'listen' ? 'Vorspielen' : `${player.stats.hits} richtig, ${player.stats.wrong} daneben` + (player.mode === 'play' ? `, ${player.stats.misses} verpasst` : '');
+const statsText = () => player.mode === 'listen' ? 'Vorspielen' : (player.drill ? 'Sprünge üben: ' : '') + `${player.stats.hits} richtig, ${player.stats.wrong} daneben` + (player.mode === 'play' ? `, ${player.stats.misses} verpasst` : '')
+  + (player.stats.jumps ? `, Sprünge ${player.stats.jumpsClean}/${player.stats.jumps} sauber` : '');
 
 // Titel auf zwei Zeilen à 9 Zeichen, möglichst an Wortgrenzen
 function wrap9(t) {
@@ -646,9 +662,9 @@ function saveProgress() {
   progress.add(player.song.title, {
     date: new Date().toISOString(), mode: player.mode, hands: player.hands.join(''),
     level: player.song.level, instrument: player.song.instrument || "klavier", scale: 10, key: [keyOpts[keyIdx]?.label, regIdx ? regOpts[regIdx]?.label : ''].filter(Boolean).join(', '),
-    tempo: player.tempo, seconds: Math.round((Date.now() - runStart) / 1000), ...player.stats,
+    drill: player.drill || undefined, tempo: player.tempo, seconds: Math.round((Date.now() - runStart) / 1000), ...player.stats,
   });
-  player.stats = { hits: 0, misses: 0, wrong: 0 };
+  player.stats = { hits: 0, misses: 0, wrong: 0, jumps: 0, jumpsClean: 0 };
   runStart = Date.now();
 }
 
@@ -1286,7 +1302,7 @@ function humanVel(n) {
   const base = velocityAt(player.song, n.t) - (n.hand === 'L' ? 10 : 0); // Dynamik aus dem Lied, Bass etwas leiser
   return Math.max(20, Math.min(124, Math.round(base + accent + (Math.random() - 0.5) * 10)));
 }
-const accompOn = () => cfg.accomp !== false && player.hands.length < 2;
+const accompOn = () => cfg.accomp !== false && player.hands.length < 2 && !player.drill;
 // Lautstärke der Begleitung in Prozent der Dynamik aus dem Lied
 const accVel = n => Math.max(1, Math.min(127, Math.round(humanVel(n) * (cfg.accompVol ?? 100) / 100)));
 const showVol = () => { $('accompVolVal').textContent = `${cfg.accompVol ?? 100} %`; $('chordVolVal').textContent = `${cfg.chordVol ?? 40}`; };
@@ -1298,7 +1314,7 @@ $('followPace').onchange = e => { cfg = settings.set({ followPace: e.target.chec
 $('accomp').onchange = e => { cfg = settings.set({ accomp: e.target.checked }); if (!e.target.checked) clearAccomp(); };
 
 // Akkorde: Akkordsymbole im Lied leise mitspielen (Lernen und Spielen), Lautstärke einstellbar
-const chordsOn = () => !!cfg.chords && player.mode !== 'listen' && !!player.song?.chords?.length;
+const chordsOn = () => !!cfg.chords && player.mode !== 'listen' && !!player.song?.chords?.length && !player.drill;
 $('chords').checked = !!cfg.chords;
 $('chordVol').value = cfg.chordVol ?? 40;
 $('chords').onchange = e => { cfg = settings.set({ chords: e.target.checked }); if (!e.target.checked) { clearAccomp(); sound.allOff(); } syncChordBox(); };
