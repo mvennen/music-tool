@@ -103,7 +103,7 @@ export function toPackage(raw, fileName = '') {
     const song = parseMusicXML(raw);
     return {
       format: 'musiktool-lied', version: 2, scale: 10, title: song.title, titleOriginal: '', composer: song.composer, source: fileName, bpm: song.bpm,
-      levels: [{ level: estimateComplexity(song), instrument: 'klavier', kind: 'original', name: LEVEL_NAMES[5], description: 'Importierte MusicXML-Datei', musicxml: raw }],
+      levels: [{ level: estimateComplexity(song), instrument: guessInstrument(raw), kind: 'original', name: LEVEL_NAMES[5], description: 'Importierte MusicXML-Datei', musicxml: raw }],
     };
   }
   if (Array.isArray(raw.levels) && raw.levels.length) {
@@ -117,6 +117,14 @@ export function toPackage(raw, fileName = '') {
   // Altes Format: nur eine Notenliste, ohne Notenblatt
   const song = normalizeSong(raw);
   return { title: song.title, titleOriginal: song.titleOriginal, composer: song.composer, source: song.source, bpm: song.bpm, levels: [], legacy: raw };
+}
+
+// Instrument einer fremden MusicXML: Tabulatur oder Stimme „Gitarre“/„Guitar“ -> Gitarre, Schlagzeug-Schlüssel -> Cajón
+export function guessInstrument(xml) {
+  const head = xml.slice(0, 20000);
+  if (/<sign>\s*TAB\s*<\/sign>/.test(xml) || /<(part-name|instrument-name)>[^<]*(gitarre|guitar)/i.test(head)) return 'gitarre';
+  if (/<sign>\s*percussion\s*<\/sign>/.test(head) || /<(part-name|instrument-name)>[^<]*caj[oó]n/i.test(head)) return 'cajon';
+  return 'klavier';
 }
 
 // Alte Stufen 1–5 (Klavier, 5 = Original) auf Komplexität 1–10: jede Stufe wird eingestuft, die Reihenfolge bleibt

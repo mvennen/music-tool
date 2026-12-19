@@ -3,6 +3,8 @@ import { settings, progress, library, accuracy, songPrefs, bookShelf, exportAll,
 import { measureOf, songLength, velocityAt } from './song.js';
 import { Player } from './player.js';
 import { RollView } from './view.js';
+import { FretboardView } from './fretboard.js';
+import { MicListener } from './miclisten.js';
 import { SheetView } from './sheet.js';
 import { addFingering } from './fingering.js';
 import { handPositions, positionsAt } from './handpos.js';
@@ -19,6 +21,8 @@ const $ = id => document.getElementById(id);
 const midi = new Midi();
 const player = new Player();
 const view = new RollView($('roll'));
+const fretboard = new FretboardView($('guitar'));
+const mic = new MicListener(player);
 const sheet = new SheetView($('sheet'));
 const link = new Link(); // Anzeige auf iPad/iPhone
 let lastPosSig = null, lastPosAt = 0;
@@ -206,6 +210,7 @@ function fillRegisterSelect() {
   $('regSel').value = regIdx;
 }
 function currentTransform() {
+  if (inst === 'gitarre') return { semis: 0, steps: 0, r: 0, l: 0 }; // Griffe und Tabulatur gelten nur in der notierten Tonart
   const k = keyOpts[keyIdx] || { semis: 0, steps: 0 }, g = regOpts[regIdx] || { r: 0, l: 0 };
   return { semis: k.semis, steps: k.steps, r: g.r, l: g.l };
 }
@@ -220,6 +225,11 @@ function showLevel(keepPlace) {
   song.handPos = handPositions(song, { span: cfg.handSpan });
   player.target = (songPrefs.get(pkg.title) || {}).target || null;
   player.load(song);
+  document.body.classList.toggle('guitar', song.instrument === 'gitarre');
+  // Nur eine Stimme (z. B. Gitarre solo): Links/Beide/Rechts ausblenden und alles spielen
+  const oneVoice = !song.notes.some(n => n.hand === 'L');
+  document.querySelector('.seg.hands').hidden = oneVoice;
+  if (oneVoice && !player.hands.includes('R')) document.querySelector('[data-hands=RL]')?.click();
   if (measure) player.seek(measure * song.beatsPerMeasure);
   runStart = Date.now();
   $('songTitle').textContent = song.title;
@@ -318,6 +328,16 @@ async function connectMidi() {
   }
 }
 $('connect').onclick = connectMidi;
+// Mikrofon/Audio-Interface als Eingabe (Gitarre, akustische Instrumente)
+$('micBtn').onclick = async () => {
+  const b = $('micBtn');
+  try {
+    if (mic.running) await mic.stop(); else await mic.start();
+  } catch (err) { alert('Mikrofon nicht verfügbar: ' + err.message); }
+  b.setAttribute('aria-pressed', String(mic.running));
+  b.classList.toggle('on', mic.running);
+  b.querySelector('span').textContent = mic.running ? 'Mikrofon an' : 'Mikrofon';
+};
 // Zurück am Rechner (Fenster wieder sichtbar): Keyboard neu einrichten, falls es inzwischen im Standby war
 document.addEventListener('visibilitychange', () => { if (!document.hidden) midi.resync('Fenster wieder sichtbar'); });
 window.__midi = midi; window.__player = player; // Fehlersuche in der Konsole: __midi.diag
@@ -575,7 +595,8 @@ function syncHandScreens() {
 addEventListener('pagehide', () => { midi.clearKeyLeds(); midi.setLightGuide(false); for (let i = 0; i < 16; i++) midi.rgbLed(PAD_LED + i, [0, 0, 0]); });
 
 (function loop() {
-  view.draw(player);
+  if (document.body.classList.contains('guitar')) fretboard.draw(player, player.song, mic.heard);
+  else view.draw(player);
   if (player.song) sheet.update(player.pos, player.expected, player.held);
   sendPos();
   if (learnClock) syncLeds(); // LEDs folgen der Begleitung (siehe learnClock)

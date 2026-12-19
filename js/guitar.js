@@ -58,15 +58,16 @@ export function chordSvg(chord, { state = [], size = 1 } = {}) {
   if (chord.barre) {
     const ss = chord.frets.map((f, s) => f === chord.barre ? s : -1).filter(s => s >= 0);
     const y = y0 + (chord.barre - base + 0.5) * dy;
-    g += `<rect x="${x0 + ss[0] * dx - 7}" y="${y - 7}" width="${(ss[ss.length - 1] - ss[0]) * dx + 14}" height="14" rx="7" fill="currentColor" opacity=".85"/>`;
+    g += `<rect x="${x0 + ss[0] * dx - 7 * size}" y="${y - 7 * size}" width="${(ss[ss.length - 1] - ss[0]) * dx + 14 * size}" height="${14 * size}" rx="${7 * size}" fill="currentColor" opacity=".85"/>`;
   }
   chord.frets.forEach((f, s) => {
     const x = x0 + s * dx;
-    if (f < 0) g += `<text x="${x}" y="${y0 - 8}" text-anchor="middle" font-size="${13 * size}" fill="${col(s)}">×</text>`;
-    else if (f === 0) g += `<circle cx="${x}" cy="${y0 - 12}" r="${5 * size}" fill="none" stroke="${col(s)}" stroke-width="1.5"/>`;
+    if (f < 0) g += `<text x="${x}" y="${y0 - 8 * size}" text-anchor="middle" font-size="${13 * size}" fill="${col(s)}">×</text>`;
+    else if (f === 0) g += `<circle cx="${x}" cy="${y0 - 12 * size}" r="${5 * size}" fill="none" stroke="${col(s)}" stroke-width="1.5"/>`;
     else {
       const y = y0 + (f - base + 0.5) * dy;
       g += `<circle cx="${x}" cy="${y}" r="${8 * size}" fill="${state[s] ? col(s) : 'currentColor'}"/>`;
+      if (size < 0.9) return; // kleines Bild: ohne Fingerzahlen
       if (chord.fingers?.[s]) g += `<text x="${x}" y="${y + 4 * size}" text-anchor="middle" font-size="${11 * size}" font-weight="700" fill="var(--panel)">${chord.fingers[s]}</text>`;
     }
   });
