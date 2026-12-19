@@ -82,6 +82,10 @@ Die Client-ID lässt sich auch fest eintragen: Konstante `CLIENT_ID` (und `API_K
 - **Fehler:** „Pop-up blockiert“: Pop-ups für die Seite erlauben und noch einmal klicken. „origin_mismatch“ oder Fehler 400 im Google-Fenster: Die Adresse fehlt unter „Autorisierte JavaScript-Quellen“ (Änderungen brauchen einige Minuten). „Zugriff blockiert“ (403 access_denied): Dein Konto fehlt unter „Testnutzer“.
 - Test ohne echte Anmeldung: `node tests/drive.e2e.cjs` (Playwright, Google ist nachgebaut); die Hilfsfunktionen prüft `node --test tests/*.test.mjs`.
 
+## Noten scannen
+
+Menü › „Noten scannen ↗“ öffnet den [Noten-Scanner](https://claude.ai/artifact/Jw5fGpbhedzRFzwMdY3N6z), eine Seite in Claude (läuft über das eigene Claude-Abo). Fotos einer Notenseite wählen, die Seite findet die Notenzeilen, Claude liest Zeile für Zeile, du vergleichst Foto und Noten, hörst an und korrigierst einzelne Takte. „Liedpaket speichern“ lädt `Titel.mxl.zip`, das du hier mit „Lied öffnen“ einliest; das Lied steht dann „wie eingelesen“ als Original in der Bibliothek. „Für Claude im Projekt“ packt Fotos, Notation und MusicXML für die Überarbeitung (Stufen, Dynamik) im Projekt-Chat.
+
 ## Liedpaket (.mxl, Version 3)
 
 Ein Liedpaket ist ein MusicXML-Container (ZIP, wie `.mxl`), den auch MuseScore & Co. öffnen: sie zeigen die Originalstufe.
