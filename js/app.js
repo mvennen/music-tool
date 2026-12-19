@@ -16,6 +16,7 @@ import { isBook, readBook, bookZip, bookFileName } from './bookfile.js';
 import { keyOptions, registerOptions } from './transpose.js';
 import { Sound } from './sound.js';
 import { Link } from './link.js';
+import { problemSpots, dailyAccuracy, practiceTime, suggestions, runCount } from './practice.js';
 
 const $ = id => document.getElementById(id);
 const midi = new Midi();
@@ -40,6 +41,7 @@ let pkg = null, inst = 'klavier', levelIdx = 0, keyOpts = [], keyIdx = 0, regOpt
 const lvls = () => (pkg ? instrumentLevels(pkg, inst) : []);
 
 function openPackage(p, want = {}) {
+  endRun(true); clearLoop(); // Fortschritt: angefangenen Durchgang des alten Lieds sichern
   pkg = p;
   const prefs = { ...(songPrefs.get(pkg.title) || {}), ...want };
   const insts = packageInstruments(pkg);
@@ -217,6 +219,7 @@ function currentTransform() {
 
 // Zeigt die gewählte Stufe in der gewählten Tonart. keepPlace: im selben Takt bleiben.
 function showLevel(keepPlace) {
+  endRun(true); // Fortschritt: angefangenen Durchgang der alten Stufe sichern
   const lv = lvls()[levelIdx];
   const tr = currentTransform();
   const measure = keepPlace && player.song ? measureOf(player.song, player.pos) : 0;
@@ -245,6 +248,7 @@ function showLevel(keepPlace) {
   midi.notify(song.title, lv ? `Stufe ${lv.level} ${lv.name}` : 'Bereit');
   sendSong();
   syncChordBox();
+  levelShown();
   lastMeasure = -1;
   update();
 }
@@ -355,7 +359,7 @@ midi.addEventListener('noteon', e => { view.pressed.add(e.detail.pitch); player.
 midi.addEventListener('noteoff', e => { view.pressed.delete(e.detail.pitch); player.noteOff(e.detail.pitch); });
 // Pedale: was sie tun, steht in den Einstellungen. Haltepedal = der Spieler reagiert nicht, das Pedal hält nur den Klang.
 let learnFoot = false;
-const PEDAL_ACTIONS = { back: () => player.back(), mark: () => prevMark(), start: () => toStart(), play: () => togglePlay() };
+const PEDAL_ACTIONS = { back: () => player.back(), mark: () => prevMark(), start: () => toStart(), play: () => togglePlay(), loop: () => toLoopStart() };
 midi.addEventListener('pedal', e => {
   const { key, down } = e.detail;
   if (learnFoot && down && key !== '64') {
@@ -656,32 +660,199 @@ $('linkRenew').onclick = () => { link.renew(); drawQr(); };
 if (settings.get().remote) addEventListener('load', () => link.start());
 
 // ---------- Erfolge ----------
+// Ein Durchgang wird gespeichert, wenn das Lied zu Ende ist, und als Teil (part), wenn man mittendrin aufhört:
+// zum Anfang springt, Modus, Hände, Stufe oder Lied wechselt, eine Schleife setzt oder löst oder die Seite verlässt,
+// sofern mindestens MIN_STROKES Anschläge gezählt wurden. Die Zählung je Takt (player.bars) geht mit.
+const MIN_STROKES = 8, IDLE_MS = 30000;
 let runStart = Date.now();
-function saveProgress() {
+let runKey = '';                     // Tonart und Lage, in der der Durchgang gespielt wird
+let activeMs = 0, lastAct = 0, lastStrokes = 0; // Übungszeit: nur die Zeit zwischen Anschlägen, Pausen bis 30 s
+const strokeCount = () => player.stats.hits + player.stats.wrong + player.stats.misses;
+function resetRun() {
+  player.resetStats();
+  runStart = Date.now(); activeMs = 0; lastAct = 0; lastStrokes = 0;
+}
+function saveProgress(part = false) {
   if (!player.song) return;
+  if (!player.stats.hits && !player.stats.wrong) { resetRun(); return; } // nur zugeschaut, keine Taste gedrückt
+  // Mitten im Lied eingestiegen und bis zum Ende gespielt zählt auch nur als Teil
+  const whole = player.mode === 'learn' ? player.steps.length : player.song.notes.filter(n => player.hands.includes(n.hand)).length;
+  if (player.loop || player.stats.hits + player.stats.misses < 0.8 * whole) part = true;
   progress.add(player.song.title, {
     date: new Date().toISOString(), mode: player.mode, hands: player.hands.join(''),
-    level: player.song.level, instrument: player.song.instrument || "klavier", scale: 10, key: [keyOpts[keyIdx]?.label, regIdx ? regOpts[regIdx]?.label : ''].filter(Boolean).join(', '),
-    drill: player.drill || undefined, tempo: player.tempo, seconds: Math.round((Date.now() - runStart) / 1000), ...player.stats,
+    level: player.song.level, instrument: player.song.instrument || "klavier", scale: 10, key: runKey,
+    drill: player.drill || undefined, tempo: player.tempo, seconds: Math.max(1, Math.round(activeMs / 1000)), ...player.stats,
+    bars: Object.keys(player.bars).length ? player.bars : undefined,
+    part: part ? 1 : undefined, loop: player.loop ? [player.loop.a, player.loop.b] : undefined,
   });
-  player.stats = { hits: 0, misses: 0, wrong: 0, jumps: 0, jumpsClean: 0 };
-  runStart = Date.now();
+  resetRun();
+  showSpots();
 }
+// Angefangenen Durchgang sichern. discard: was zu kurz zum Speichern ist, verwerfen (Lied oder Stufe wechselt)
+function endRun(discard = false) {
+  if (player.song && player.mode !== 'listen' && strokeCount() >= MIN_STROKES) saveProgress(true);
+  else if (discard) resetRun();
+}
+player.addEventListener('change', () => {
+  const n = strokeCount();
+  if (n === lastStrokes) return;
+  const now = Date.now();
+  if (lastAct) activeMs += Math.min(now - lastAct, IDLE_MS);
+  lastAct = now; lastStrokes = n;
+});
+// Zum Anfang gesprungen: ein neuer Durchgang beginnt
+player.addEventListener('seeked', e => { if (e.detail.from === 0 && !player.loop && !player.drill) endRun(); });
+// Modus oder Hände wechseln: vorher sichern (in der Capture-Phase, also bevor der Knopf umschaltet)
+document.addEventListener('click', e => { if (e.target.closest?.('[data-mode],[data-hands]')) endRun(); }, true);
+addEventListener('pagehide', () => endRun());
+function levelShown() {
+  runKey = [keyOpts[keyIdx]?.label, regIdx ? regOpts[regIdx]?.label : ''].filter(Boolean).join(', ');
+  syncLoop(true);
+  showSpots();
+}
+
+// ---------- A–B-Schleife: Taktbereich wiederholen (Lernen, Spielen, Anhören) ----------
+// Knopf oder Taste L: 1. Mal = Anfang (aktueller Takt), 2. Mal = Ende (aktueller Takt), 3. Mal = aus
+let loopA = null; // Anfang ist gewählt, das Ende noch nicht
+const barsLabel = (a, b) => (a === b ? `T. ${a + 1}` : `T. ${a + 1}–${b + 1}`);
+function setLoop(a, b = a) {
+  loopA = null;
+  if (!player.song) return false;
+  endRun();
+  let ok = true;
+  if (a == null) player.setLoop(null);
+  else {
+    if (player.drill) setDrill(false);
+    ok = player.setLoop(a, b);
+    if (ok) midi.notify('Schleife', `Takt ${player.loop.a + 1}-${player.loop.b + 1}`);
+    else midi.notify('Keine Toene', 'in diesen Takten');
+  }
+  syncLoop(true);
+  return ok;
+}
+function clearLoop() { loopA = null; if (player.loop) player.setLoop(null); syncLoop(true); }
+function loopClick() {
+  if (!player.song) return;
+  if (player.loop) { setLoop(null); midi.notify('Schleife', 'aus'); }
+  else if (loopA == null) { loopA = curMeasure(); midi.notify('Schleife ab', `Takt ${loopA + 1}`); syncLoop(true); }
+  else setLoop(loopA, curMeasure());
+}
+function toLoopStart() { if (player.loop) player.toLoopStart(); else toStart(); }
+let loopSig = null;
+function syncLoop(force = false) {
+  const l = player.loop;
+  const sig = l ? `${l.a}-${l.b}` : loopA != null ? `a${loopA}` : '';
+  if (!force && sig === loopSig) return;
+  loopSig = sig;
+  const b = $('loopBtn');
+  b.textContent = l ? `Schleife ${barsLabel(l.a, l.b)}` : loopA != null ? `Schleife T. ${loopA + 1}–?` : 'Schleife';
+  b.classList.toggle('on', !!l); b.classList.toggle('pending', !l && loopA != null);
+  b.setAttribute('aria-pressed', String(!!l));
+  const bpmM = player.song?.beatsPerMeasure || 4;
+  sheet.setLoop(l ? player.loopRange : loopA != null ? [loopA * bpmM, (loopA + 1) * bpmM] : null);
+}
+player.addEventListener('change', () => syncLoop());
+player.addEventListener('looped', () => midi.notify('Schleife', statsText()));
+$('loopBtn').onclick = loopClick;
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA' || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code === 'KeyL' && !document.querySelector('dialog[open]')) { e.preventDefault(); loopClick(); }
+});
+
+// ---------- Problemstellen: Takte mit den meisten Fehlern (practice.js), üben = Schleife im Lernmodus ----------
+// Lied (und Stufe) öffnen und, wenn a angegeben ist, die Takte a–b im Lernmodus als Schleife setzen
+async function practiceAt(title, { instrument, level, a, b } = {}) {
+  const want = level != null ? { inst: instrument || 'klavier', level, scale: 10 } : {};
+  if (pkg?.title !== title || (want.inst && want.inst !== inst)) {
+    const saved = await library.get(title);
+    if (!saved) return false;
+    if (want.inst) songPrefs.set(title, want);
+    openPackage(toPackage(saved), want);
+    library.touch(title);
+  } else if (level != null) {
+    const i = lvls().findIndex(l => l.level === level);
+    if (i >= 0) setLevel(i);
+  }
+  if (a != null) {
+    if (player.mode !== 'learn') document.querySelector('[data-mode=learn]').click();
+    setLoop(a, b ?? a);
+  }
+  return true;
+}
+// Kompakt in der Seitenleiste: die Problemstellen der aktuellen Stufe
+function showSpots() {
+  const song = player.song;
+  const spots = song && pkg ? problemSpots(progress.all()[song.title], { level: song.level, instrument: song.instrument || 'klavier', max: 4 }) : [];
+  $('spotsBox').hidden = !spots.length;
+  $('spotList').innerHTML = spots.map(s => `<button data-a="${s.a}" data-b="${s.b}" title="Trefferquote ${s.acc} % in den letzten ${s.runs} Durchgängen. Als Schleife im Lernmodus üben.">${barsLabel(s.a, s.b)} · ${s.acc} % · üben</button>`).join('');
+}
+$('spotList').onclick = e => {
+  const b = e.target.closest('[data-a]');
+  if (b && pkg) practiceAt(pkg.title, { a: +b.dataset.a, b: +b.dataset.b });
+};
 
 const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const HANDS = { R: 'Melodie', L: 'Bass', RL: 'beide Hände' };
+const fmtDur = s => (s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`);
+const fmtDay = day => `${+day.slice(8)}.${+day.slice(5, 7)}.`;
+// Kleine Verlaufsgrafik: Trefferquote je Übungstag als Linie, gestrichelt die 90 %
+function trendSvg(days) {
+  const W = Math.max(40, Math.min(150, (days.length - 1) * 22 + 16)), H = 40, pad = 6;
+  const lo = Math.min(60, ...days.map(d => d.acc));
+  const x = i => (days.length === 1 ? W / 2 : pad + i * (W - 2 * pad) / (days.length - 1));
+  const y = v => pad + (100 - v) * (H - 2 * pad) / (100 - lo);
+  const pts = days.map((d, i) => `${x(i).toFixed(1)},${y(d.acc).toFixed(1)}`);
+  return `<svg width="${W + 26}" height="${H}" viewBox="0 0 ${W + 26} ${H}" role="img" aria-label="Trefferquote je Übungstag: ${days.map(d => `${fmtDay(d.day)} ${d.acc} %`).join(', ')}">`
+    + `<line class="tgoal" x1="0" x2="${W}" y1="${y(90)}" y2="${y(90)}"/><text class="tgl" x="${W + 4}" y="${y(90) + 3.5}">90 %</text>`
+    + (days.length > 1 ? `<polyline class="tline" points="${pts.join(' ')}"/>` : '')
+    + days.map((d, i) => `<circle class="tdot" cx="${x(i).toFixed(1)}" cy="${y(d.acc).toFixed(1)}" r="4"><title>${fmtDay(d.day)}: ${d.acc} % · ${d.runs} ${d.runs === 1 ? 'Durchgang' : 'Durchgänge'} · ${fmtDur(d.seconds)}</title></circle>`).join('')
+    + '</svg>';
+}
+let todayItems = [], spotItems = []; // was hinter den Knöpfen im Erfolge-Dialog steckt
 async function renderProgress() {
   const all = progress.all();
-  const lib = Object.fromEntries((await library.all()).map(e => [e.title, true]));
-  const titles = [...new Set([...Object.keys(all), ...Object.keys(lib)])];
+  const entries = await library.all();
+  const lib = Object.fromEntries(entries.map(e => [e.title, true]));
+  if (pkg) lib[pkg.title] = true; // das geöffnete Lied lässt sich auch ohne Ablage üben
+  // Übungszeit
+  const time = practiceTime(all);
+  $('practiceTime').innerHTML = time.week ? `Geübt: heute <b>${time.today ? fmtDur(time.today) : 'noch nicht'}</b> · diese Woche <b>${fmtDur(time.week)}</b>` : '';
+  // Heute üben: Vorschläge aus allen Liedern mit Durchgängen
+  const levels = {};
+  for (const p of [...entries.filter(e => all[e.title]).map(e => toPackage(e.pkg)), ...(pkg && all[pkg.title] ? [pkg] : [])]) {
+    levels[p.title] = Object.fromEntries(packageInstruments(p).map(k => [k, instrumentLevels(p, k).map(l => l.level)]));
+  }
+  todayItems = suggestions(all, { levels });
+  const name = t => `„${esc(t)}“`;
+  $('todayBox').hidden = !todayItems.length;
+  $('todayList').innerHTML = todayItems.map((s, i) => {
+    const [text, btn] = s.kind === 'spot' ? [`Problemstelle ${barsLabel(s.a, s.b)} in ${name(s.title)} (${s.acc} %)`, 'Üben']
+      : s.kind === 'next' ? [`${name(s.title)}: ${s.acc} % auf Stufe ${s.from} → Stufe ${s.level} probieren`, `Stufe ${s.level}`]
+      : [`${name(s.title)} seit ${s.days} Tagen nicht geübt`, 'Öffnen'];
+    return `<li><span>${text}</span><button data-today="${i}">${btn}</button></li>`;
+  }).join('');
+  // Je Lied: Zahlen, Verlauf und Problemstellen der zuletzt geübten Stufe; zuletzt Geübtes zuerst
+  spotItems = [];
+  const lastDate = t => all[t]?.[all[t].length - 1]?.date || '';
+  const titles = [...new Set([...Object.keys(all), ...Object.keys(lib)])].sort((a, b) => lastDate(b).localeCompare(lastDate(a)));
   $('progressList').innerHTML = titles.length ? titles.map(t => {
     const runs = all[t] || [];
-    const best = runs.reduce((m, r) => Math.max(m, accuracy(r)), 0);
+    const best = runs.reduce((m, r) => (r.part ? m : Math.max(m, accuracy(r))), 0);
     const last = runs[runs.length - 1];
-    const lastTxt = last ? `${new Date(last.date).toLocaleDateString('de-DE')} · ${last.level ? 'Stufe ' + last.level + ' · ' : ''}${last.mode === 'play' ? 'Spielen' : 'Lernen'} · ${HANDS[last.hands] || last.hands} · ${Math.round(last.tempo * 100)} % · ${accuracy(last)} %` : 'noch nicht gespielt';
-    const levels = [...new Set(runs.map(r => r.level).filter(Boolean))].sort();
-    const perLevel = levels.map(l => `Stufe ${l}: ${runs.filter(r => r.level === l).reduce((m, r) => Math.max(m, accuracy(r)), 0)} %`).join(' · ');
-    return `<li><div><b>${esc(t)}</b><span class="mute">${runs.length} Durchgänge · beste Trefferquote ${best} %${perLevel ? '<br>' + esc(perLevel) : ''}<br>Zuletzt: ${esc(lastTxt)}</span></div>${lib[t] ? `<button data-open="${esc(t)}">Öffnen</button>` : ''}</li>`;
+    const lastTxt = last ? `${new Date(last.date).toLocaleDateString('de-DE')} · ${last.level ? 'Stufe ' + last.level + ' · ' : ''}${last.mode === 'play' ? 'Spielen' : 'Lernen'} · ${HANDS[last.hands] || last.hands} · ${Math.round(last.tempo * 100)} % · ${accuracy(last)} %${last.part ? ' (Teil)' : ''}` : 'noch nicht gespielt';
+    const levelsDone = [...new Set(runs.filter(r => !r.part).map(r => r.level).filter(Boolean))].sort((a, b) => a - b);
+    const perLevel = levelsDone.map(l => `Stufe ${l}: ${runs.filter(r => r.level === l && !r.part).reduce((m, r) => Math.max(m, accuracy(r)), 0)} %`).join(' · ');
+    const secs = runs.reduce((s, r) => s + (r.seconds || 0), 0);
+    // Verlauf und Problemstellen gelten für die zuletzt geübte Stufe
+    const f = last && last.scale === 10 ? { level: last.level, instrument: last.instrument || 'klavier' } : {};
+    const days = dailyAccuracy(runs, f);
+    const trend = days.length ? `<div class="trend">${trendSvg(days)}<span class="mute">Trefferquote je Übungstag${f.level ? ', Stufe ' + f.level : ''}: zuletzt <b>${days[days.length - 1].acc} %</b></span></div>` : '';
+    const spots = lib[t] && f.level ? problemSpots(runs, { ...f, max: 4 }) : [];
+    const spotHtml = spots.length ? `<div class="spots"><span class="mute">Problemstellen:</span>${spots.map(s => {
+      spotItems.push({ title: t, ...f, a: s.a, b: s.b });
+      return `<button data-spot="${spotItems.length - 1}" title="Als Schleife im Lernmodus üben">${barsLabel(s.a, s.b)} · ${s.acc} % · üben</button>`;
+    }).join('')}</div>` : '';
+    return `<li><div><b>${esc(t)}</b><span class="mute">${runCount(runs)} Durchgänge${secs ? ' · ' + fmtDur(secs) + ' geübt' : ''}${best ? ` · beste Trefferquote ${best} %` : ''}${perLevel ? '<br>' + esc(perLevel) : ''}<br>Zuletzt: ${esc(lastTxt)}</span>${trend}${spotHtml}</div>${lib[t] ? `<button data-open="${esc(t)}">Öffnen</button>` : ''}</li>`;
   }).join('') : '<li class="mute">Noch keine Erfolge. Spiel ein Lied bis zum Ende.</li>';
 }
 async function openSaved(title) {
@@ -692,10 +863,16 @@ async function openSaved(title) {
   return true;
 }
 $('progressList').onclick = async e => {
+  const sp = spotItems[e.target.closest('[data-spot]')?.dataset.spot];
+  if (sp) { if (await practiceAt(sp.title, sp)) $('progressDlg').close(); return; }
   const t = e.target.closest('[data-open]')?.dataset.open;
-  if (t && await openSaved(t)) $('progressDlg').close();
+  if (t && (t === pkg?.title || await openSaved(t))) $('progressDlg').close();
 };
-$('progressBtn').onclick = async () => { await renderProgress(); $('progressDlg').showModal(); };
+$('todayList').onclick = async e => {
+  const s = todayItems[e.target.closest('[data-today]')?.dataset.today];
+  if (s && await practiceAt(s.title, s)) $('progressDlg').close();
+};
+$('progressBtn').onclick = async () => { endRun(); await renderProgress(); $('progressDlg').showModal(); };
 
 // ---------- Meine Lieder ----------
 // Kennzahlen eines Lieds (aus dem Original bzw. der höchsten Stufe), zwischengespeichert pro Paket
@@ -754,9 +931,9 @@ async function loadLibrary() {
     const lv = {};
     for (const l of p.levels) (lv[instrumentOf(l)] ||= []).push(l);
     const orig = Object.fromEntries(Object.keys(lv).map(k => [k, originalLevel(p, k)?.level]));
-    const doneRuns = runs.filter(r => accuracy(r) >= 90 && r.scale === 10);
+    const doneRuns = runs.filter(r => accuracy(r) >= 90 && r.scale === 10 && !r.part);
     const done = new Set(doneRuns.map(r => (r.instrument || 'klavier') + ':' + r.level));
-    const best = runs.reduce((m, r) => Math.max(m, accuracy(r)), 0);
+    const best = runs.reduce((m, r) => (r.part ? m : Math.max(m, accuracy(r))), 0);
     const last = runs.length ? runs[runs.length - 1].date : null;
     const hay = norm([e.title, p.titleOriginal, p.composer, p.lyricist, p.origin, p.info, ...(p.lyrics || []), e.book, ...(p.tags || [])].join(' '));
     // Fassungen (Versionen) mit eigenen Stufen und Tonart, damit die Liste alle zeigt
@@ -1306,7 +1483,7 @@ $('diagCopy').onclick = async () => {
   try { await navigator.clipboard.writeText(text); $('diagInfo').textContent = 'kopiert, bitte im Chat einfügen'; }
   catch { $('diagInfo').textContent = 'Kopieren ging nicht'; console.log(text); }
 };
-const PEDAL_LABELS = [['back', 'Takt zurück'], ['mark', 'Zur Marke (2× = Marke davor)'], ['start', 'Zum Anfang'], ['play', 'Start/Stopp'], ['sustain', 'Haltepedal (Sustain)'], ['off', 'Nichts']];
+const PEDAL_LABELS = [['back', 'Takt zurück'], ['mark', 'Zur Marke (2× = Marke davor)'], ['start', 'Zum Anfang'], ['loop', 'Zum Schleifenanfang'], ['play', 'Start/Stopp'], ['sustain', 'Haltepedal (Sustain)'], ['off', 'Nichts']];
 for (const id of ['pedalSustain', 'pedalFoot']) {
   $(id).innerHTML = PEDAL_LABELS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
   $(id).value = cfg[id];

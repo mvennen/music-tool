@@ -270,3 +270,26 @@ ul.stale{list-style:none;padding:0;margin:8px 0;max-height:40vh;overflow:auto}ul
 #songList .fv:hover{border-color:var(--line)}
 #songList .fv.on{background:var(--sel);font-weight:600;cursor:default}
 #songList .fv .fn{flex:1;min-width:0}
+/* ---------- Fortschritt: Schleife, Problemstellen, Verlauf, Heute üben ---------- */
+:root{--trend:light-dark(#1f8f95,#4fc1c6)}
+#sheet rect.loopmark{fill:var(--acc);fill-opacity:.16;stroke:var(--acc);stroke-opacity:.6;stroke-width:1.5;rx:6px;pointer-events:none}
+#loopBtn.pending{background:repeating-linear-gradient(135deg,transparent 0 8px,color-mix(in srgb,var(--acc) 35%,transparent) 8px 16px)}
+.spots{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.spots button{min-height:36px;padding:4px 10px;font-size:14px}
+#practiceTime{margin:0 0 8px}
+#practiceTime b{color:var(--ink)}
+#todayBox{border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:0 0 8px}
+#todayBox h3{font:700 16px "Red Hat Display",sans-serif;margin:0}
+.list.today{margin:0;max-height:none}
+.list.today li{padding:8px 0}
+.list.today li:last-child{border-bottom:0}
+#progressList{max-height:48vh}
+#progressList li > div{flex:1;min-width:0}
+.trend{display:flex;align-items:center;gap:10px;margin-top:6px}
+.trend svg{flex:0 0 auto;overflow:visible}
+.trend .tline{fill:none;stroke:var(--trend);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.trend .tdot{fill:var(--trend);stroke:var(--panel);stroke-width:2}
+.trend .tgoal{stroke:var(--line);stroke-width:1;stroke-dasharray:3 3}
+.trend .tgl{fill:var(--mute);font-size:10px}
+.list li .trend span{font-size:13px}
+.list li .spots span{display:inline;align-self:center;font-size:13px}
