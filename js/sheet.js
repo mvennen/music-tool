@@ -1,7 +1,9 @@
 // Notenblatt mit OpenSheetMusicDisplay (vendor/osmd): Cursor läuft mit, aktuelle Noten werden farbig.
 // layout: 'staves' = wie gedruckt (zwei Systeme), 'compact' / 'real' = kombiniert in einem System (siehe combine.js).
 // colors: alle Noten zart in der Farbe ihrer Hand (wie die LEDs), die aktuellen kräftig.
+// hideEmpty: bei 'staves' ein System ohne Noten (nur Pausen) weglassen (siehe onestaff.js).
 import { combineXml } from './combine.js';
+import { dropEmptyStaff } from './onestaff.js';
 
 const COLORS = { R: '#3b7bf0', L: '#2fae6b', Rhold: '#8fb0f0', Lhold: '#7fcfa3' };
 const TINTED = { R: '#1f5fe0', L: '#168a4e', Rhold: '#5d8be8', Lhold: '#4fb57e', Rbase: '#a3bef3', Lbase: '#9dd6b6' };
@@ -17,6 +19,7 @@ export class SheetView {
     this.colored = [];
     this.xml = null;     // MusicXML wie im Lied
     this.layout = 'staves'; this.colors = false;
+    this.hideEmpty = false; this.only = null; // leeres System ausblenden; only: 'R' | 'L', wenn nur diese Hand zu sehen ist
     this.key = null;     // was zuletzt geladen wurde (Lied + Darstellung)
     this.shiftL = 0;     // so viele Halbtöne steht die linke Hand höher als gespielt
     this.handOf = new Map(); // grafische Note -> 'R' | 'L'
@@ -24,6 +27,7 @@ export class SheetView {
     this.visible = false;
     this.targets = [];  // [{el, t}] Notenköpfe für den Klick
     this.onSeek = null; // Klick ins Notenblatt: onSeek(t in Vierteln)
+    this.loop = null;   // A–B-Schleife: [von, bis) in Vierteln, die Takte darin werden hinterlegt
     el.addEventListener('click', e => this.#click(e));
   }
 
@@ -42,20 +46,22 @@ export class SheetView {
     rules.PageTopMargin = 1; rules.PageTopMarginNarrow = 1; rules.TitleTopDistance = 0; rules.SheetTitleHeight = 0;
   }
 
-  // opts: { layout, colors }; ohne Angabe bleibt die bisherige Darstellung
+  // opts: { layout, colors, hideEmpty }; ohne Angabe bleibt die bisherige Darstellung
   async load(xml, opts = {}) {
     if (opts.layout) this.layout = opts.layout;
     if (opts.colors != null) this.colors = !!opts.colors;
-    const key = [xml, this.layout];
-    if (this.key && xml === this.key[0] && this.layout === this.key[1]) { this.#paint(); return; }
+    if (opts.hideEmpty != null) this.hideEmpty = !!opts.hideEmpty;
+    const key = [xml, this.layout, this.hideEmpty];
+    if (this.key && xml === this.key[0] && this.layout === this.key[1] && this.hideEmpty === this.key[2]) { this.#paint(); return; }
     this.xml = xml; this.key = key; this.ready = false;
     if (!xml) { this.osmd?.clear(); return; }
     this.#create();
-    let shown = xml; this.shiftL = 0;
+    let shown = xml; this.shiftL = 0; this.only = null;
     // Gitarre & Co. klingen anders als notiert (<transpose>): Notenköpfe stehen um so viel höher als die gespielten Töne
     const tp = xml.match(/<transpose>([\s\S]*?)<\/transpose>/)?.[1] || '';
     this.shift = +(tp.match(/<chromatic>(-?\d+)/)?.[1] || 0) + 12 * +(tp.match(/<octave-change>(-?\d+)/)?.[1] || 0);
     if (this.layout !== 'staves') ({ xml: shown, shiftL: this.shiftL } = combineXml(xml, { compact: this.layout === 'compact' }));
+    else if (this.hideEmpty) ({ xml: shown, only: this.only } = dropEmptyStaff(xml));
     await this.osmd.load(shown);
     if (this.key !== key) return; // inzwischen ein anderes Lied oder eine andere Darstellung
     this.ready = true;
@@ -82,7 +88,7 @@ export class SheetView {
         const n = gn.sourceNote;
         if (!n || n.isRest()) continue;
         if (m.ParentStaff?.isTab) continue; // Tabulatur: Ziffern bleiben schwarz, gespielt wird nach dem Notensystem
-        const left = this.layout === 'staves' ? m.ParentStaff?.idInMusicSheet > 0 : (n.ParentVoiceEntry?.ParentVoice?.VoiceId || 1) >= 5;
+        const left = this.layout === 'staves' ? (this.only ? this.only === 'L' : m.ParentStaff?.idInMusicSheet > 0) : (n.ParentVoiceEntry?.ParentVoice?.VoiceId || 1) >= 5;
         this.handOf.set(gn, left ? 'L' : 'R');
         const t = +(n.getAbsoluteTimestamp().RealValue * 4).toFixed(4);
         const key = t + '|' + (n.halfTone + 12 + (this.shift || 0) - (left ? this.shiftL : 0));
@@ -102,6 +108,34 @@ export class SheetView {
     this.lastSig = null;
     const r0 = c.cursorElement?.getBoundingClientRect(), b0 = this.el.getBoundingClientRect();
     this.firstTop = r0?.height ? r0.top - b0.top + this.el.scrollTop : null; // erstes System: ganz nach oben scrollen
+    this.#drawLoop();
+  }
+
+  // A–B-Schleife: die Takte von range[0] bis vor range[1] (in Vierteln) farbig hinterlegen; null = keine
+  setLoop(range) {
+    const sig = range ? range.join('|') : '';
+    if (sig === (this.loop ? this.loop.join('|') : '')) return;
+    this.loop = range;
+    this.#drawLoop();
+  }
+  #drawLoop() {
+    this.el.querySelectorAll('rect.loopmark').forEach(r => r.remove());
+    const svg = this.el.querySelector('svg');
+    if (!this.loop || !this.ready || !svg) return;
+    try {
+      for (const row of this.osmd.GraphicSheet?.MeasureList || []) {
+        const ms = row.filter(Boolean);
+        const t = ms[0]?.parentSourceMeasure?.AbsoluteTimestamp?.RealValue * 4;
+        if (!(t >= this.loop[0] - 1e-6 && t < this.loop[1] - 1e-6)) continue;
+        const staves = ms.map(m => m.getVFStave?.()).filter(Boolean);
+        if (!staves.length) continue;
+        const top = staves[0].getYForLine(0) - 16, bottom = staves[staves.length - 1].getYForLine(4) + 16;
+        const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        r.setAttribute('class', 'loopmark');
+        for (const [k, v] of [['x', staves[0].getX()], ['y', top], ['width', staves[0].getWidth()], ['height', bottom - top]]) r.setAttribute(k, v);
+        svg.insertBefore(r, svg.firstChild);
+      }
+    } catch { /* ohne Markierung weiter */ }
   }
 
   // Cursor auf die Position (in Vierteln) setzen und die zu spielenden Noten einfärben

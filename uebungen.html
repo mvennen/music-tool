@@ -559,5 +559,6 @@ function onNoteOff() {
 window.__test = { onNote: (p, t = performance.now()) => { held.add(p); onNote(p, t); }, off: p => { held.delete(p); onNoteOff(p); }, tap: (v, t) => onTap(v, t ?? performance.now()), state: () => run };
 showTab(tab);
 </script>
+<script type="module" src="js/offline.js"></script>
 </body>
 </html>

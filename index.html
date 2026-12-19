@@ -35,6 +35,7 @@
       <div id="menu" hidden>
         <label class="btn">Lied öffnen …<input id="file" type="file" accept=".mxl,.mxlbook,.json,.musicxml,.xml,.zip" hidden></label>
         <button id="demo">Beispiel laden</button>
+        <button id="connectMenu" class="narrow">Keyboard verbinden</button>
         <button id="progressBtn">Erfolge</button>
         <button id="linkBtn" title="Noten parallel auf iPad oder iPhone anzeigen">iPad koppeln</button>
         <hr>
@@ -53,6 +54,7 @@
 
 <main id="main">
   <div id="stage">
+    <div id="backupHint" class="hint" role="status" hidden><span id="backupHintText"></span><span class="row"><button id="backupHintDo" class="small pri">Jetzt sichern</button><button id="backupHintLater" class="small" title="In einer Woche wieder erinnern">Später</button><button id="backupHintOff" class="small" title="Lässt sich in den Einstellungen wieder einschalten">Nicht mehr erinnern</button></span></div>
     <div id="sheet" aria-label="Notenblatt"><p id="sheetMsg" class="mute"></p></div>
     <canvas id="roll" aria-label="Notenbahn und Klaviatur"></canvas>
     <div id="guitar" aria-label="Griffbrett"></div>
@@ -65,6 +67,8 @@
       <div class="seg wide" role="radiogroup" aria-label="Lage der linken Hand"><button data-combo="compact" title="Linke Hand eine (oder zwei) Oktaven höher notiert, Hinweis 8vb: wenig Hilfslinien">Kompakt 8vb</button><button data-combo="real" title="Echte Tonhöhe, tiefe Noten mit Hilfslinien">Echte Tonhöhe</button></div></div>
     <label class="check" id="colorBox" title="Alle Noten zart blau (rechts) und grün (links) wie die LEDs; die Noten, die dran sind, kräftig">
       <input type="checkbox" id="handColors"> Hände farbig</label>
+    <label class="check" id="emptyBox" title="Hat eine Hand in dieser Stufe keine Noten (z. B. Stufe „Melodie“: unten nur Pausen), zeigt das Notenblatt nur das System der anderen Hand">
+      <input type="checkbox" id="hideEmpty"> Leeres System ausblenden</label>
     <div class="field" id="instBox" hidden>Instrument
       <div class="seg wide" id="instSeg" role="radiogroup" aria-label="Instrument"></div></div>
     <label class="field" id="levelBox">Stufe <b id="levelName">–</b><input id="level" type="range" min="0" max="4" step="1" value="0" aria-label="Stufe (Komplexität 1–10)"></label>
@@ -83,6 +87,8 @@
       <input type="checkbox" id="chords"> Akkorde leise mitspielen</label>
     <label class="field">Lautstärke der Akkorde <b id="chordVolVal">40</b><input id="chordVol" type="range" min="10" max="90" step="5" value="40" title="Anschlagstärke 10 (sehr leise) bis 90"></label>
     <p id="chordInfo" class="mute small"></p>
+    <div class="field" id="spotsBox" hidden title="Die Takte mit den meisten Fehlern aus deinen letzten Durchgängen dieser Stufe. „üben“ wiederholt die Stelle im Lernmodus als Schleife.">Deine Problemstellen
+      <div id="spotList" class="spots"></div></div>
     <hr>
     <p class="mute small">Stufe, Tonart, Lage und Zieltempo gelten nur für dieses Lied; Ton, Begleitung und Akkorde für alle.</p>
   </aside>
@@ -95,8 +101,11 @@
   <div class="seg hands" role="radiogroup" aria-label="Was du spielst" title="Am SL: Track ◀/▶">
     <button data-hands="L">Links</button><button data-hands="RL" class="on">Beide</button><button data-hands="R">Rechts</button>
   </div>
-  <div class="seg">
+  <div class="seg rare">
     <button id="drillBtn" aria-pressed="false" title="Nur die Lagenwechsel üben: letzter Ton vor und erster Ton nach jedem Sprung der Hand, im Lernmodus und in Schleife">Sprünge üben</button>
+  </div>
+  <div class="seg">
+    <button id="loopBtn" aria-pressed="false" title="Takte wiederholen (Taste L): 1. Klick = Anfang beim aktuellen Takt, 2. Klick = Ende beim aktuellen Takt, 3. Klick = Schleife aus">Schleife</button>
   </div>
   <div class="tp">
     <button id="start" class="round" title="Zum Anfang (Pos1, am SL: Stop 2×)" aria-label="Zum Anfang"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M18 6l-9 6 9 6z"/></svg></button>
@@ -105,8 +114,9 @@
     <button id="fwd" class="round" title="Takt vor (→, am SL: ▶▶)" aria-label="Takt vor"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 6l6 6-6 6M5 6l6 6-6 6"/></svg></button>
   </div>
   <div class="pos"><b id="pos">Takt –</b><span id="stats"></span></div>
-  <label class="tempo" title="Übungstempo in Prozent vom Zieltempo">Tempo <input id="tempo" type="range" min="0.3" max="1.2" step="0.05" value="0.7"> <b id="tempoVal">70 %</b></label>
-  <div class="marks">
+  <button id="barMore" class="icon" aria-expanded="false" title="Tempo, Marken, Sprünge üben" aria-label="Mehr: Tempo, Marken, Sprünge üben"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg></button>
+  <label class="tempo rare" title="Übungstempo in Prozent vom Zieltempo">Tempo <input id="tempo" type="range" min="0.3" max="1.2" step="0.05" value="0.7"> <b id="tempoVal">70 %</b></label>
+  <div class="marks rare">
     <button id="markBtn" class="icon" title="Marke am Anfang dieses Takts setzen oder entfernen (Taste M)" aria-label="Marke setzen">◆</button>
     <select id="markSel" title="Zu einer Marke springen" aria-label="Zu Marke springen"><option value="">Marken</option></select>
   </div>
@@ -128,13 +138,47 @@
   <div class="row"><button id="footLearn">Footswitch erkennen</button> <span class="mute" id="footInfo"></span></div>
   <p class="mute">„Haltepedal“: Der Spieler reagiert nicht auf das Pedal, es hält nur den Klang (in GarageBand und beim Ton über MIDI). Für die Footswitch-Buchse einmal „Footswitch erkennen“ drücken und das Pedal treten.</p>
   <div class="row"><button id="slResync" title="Hilft, wenn nach dem Standby alle Tasten blau leuchten">Keyboard neu einrichten</button> <button id="diagCopy">Diagnose kopieren</button> <span class="mute" id="diagInfo"></span></div>
+  <h3>Speicher und Sicherung</h3>
+  <p id="storeLine">Speicher: wird geprüft …</p>
+  <p id="backupLine" class="mute"></p>
+  <div class="row"><button id="persistBtn" hidden title="Bittet den Browser, die Lieder nicht von selbst zu löschen">Dauerhaft speichern</button><button id="backupNow" title="Alle Lieder, Bücher, Marken und Erfolge in einer ZIP-Datei">Liederbuch herunterladen</button> <span class="mute" id="backupMsg"></span></div>
+  <label><input type="checkbox" id="backupHintOn"> An die Sicherung erinnern (nach 14 Tagen ohne)</label>
+  <!-- drive:start -->
+  <section id="driveBox">
+    <h3>Google Drive</h3>
+    <p class="mute">Sichert Lieder, Bücher, Marken und Erfolge in deinem Google Drive (Ordner „Musik Tool“). So bekommt auch das iPad dieselben Lieder. Die App sieht nur Dateien, die sie selbst angelegt hat oder die du für sie auswählst.</p>
+    <p id="driveState"></p>
+    <div class="row"><button id="driveConnect">Mit Google verbinden</button><button id="driveBackup" title="Liederbuch packen und als musik-tool-sicherung.zip in Drive ablegen, dazu eine Tageskopie (die letzten 5 bleiben)">Jetzt sichern</button><button id="driveRestore" title="Sicherungen und Eingang in Drive zeigen; Wiederherstellen führt mit dem Vorhandenen zusammen, nichts wird gelöscht">Wiederherstellen …</button><button id="driveOpen" title="Eine Datei aus deinem Drive wählen (.mxl, .mxlbook, .musicxml, .zip) und einlesen">Aus Drive öffnen …</button></div>
+    <label class="check"><input type="checkbox" id="driveAuto"> Automatisch sichern (nach Änderungen, höchstens alle 10 Minuten, solange verbunden)</label>
+    <p id="driveNote" class="mute" role="status"></p>
+    <details id="driveSetup"><summary>Zugangsdaten</summary>
+      <label>Client-ID <input id="driveClientId" autocomplete="off" spellcheck="false" placeholder="123456789012-….apps.googleusercontent.com"></label>
+      <label>API-Schlüssel (für „Aus Drive öffnen“) <input id="driveApiKey" autocomplete="off" spellcheck="false" placeholder="AIza…"></label>
+      <label>Projektnummer (App-ID) <input id="driveAppId" autocomplete="off" inputmode="numeric"></label>
+      <p class="mute">Einmal einrichten: <a href="https://github.com/mvennen/music-tool#google-drive-einrichten" target="_blank" rel="noopener">Anleitung im README, „Google Drive einrichten“</a>. Die Werte bleiben in diesem Browser; auf dem iPad trägst du dieselben ein.</p>
+    </details>
+  </section>
+  <!-- drive:end -->
   <div class="row"><button id="clearProgress">Alle Erfolge löschen</button><button data-close class="pri">Fertig</button></div>
 </dialog>
+<!-- drive:start -->
+<dialog id="driveDlg" aria-labelledby="driveH">
+  <h2 id="driveH">Google Drive</h2>
+  <p id="driveDlgMsg" class="mute" role="status"></p>
+  <h3>Sicherungen</h3>
+  <p class="mute">Wiederherstellen führt die Sicherung mit dem Vorhandenen zusammen. Nichts wird gelöscht.</p>
+  <ul id="driveBackups" class="list"></ul>
+  <h3>Eingang</h3>
+  <p class="mute">Dateien im Ordner „Musik Tool/Eingang“ (.mxl, .mxlbook, .musicxml, .zip). Was ein anderes Programm oder du selbst dort abgelegt hast, sieht die App erst, nachdem du es einmal freigegeben hast.</p>
+  <ul id="driveInbox" class="list"></ul>
+  <div class="row"><button id="driveInboxPick" title="Öffnet die Dateiauswahl von Google im Ordner Eingang">Dateien im Eingang freigeben …</button><button id="drivePick" title="Eine beliebige Datei aus deinem Drive wählen und einlesen">Andere Datei aus Drive …</button><button id="driveReload">Neu laden</button><button data-close class="pri">Fertig</button></div>
+</dialog>
+<!-- drive:end -->
 <dialog id="songsDlg" class="lib" aria-labelledby="libH">
   <header class="libhead">
     <button id="libBack" class="icon back" aria-label="Zurück">‹</button>
     <h2 id="libH">Bibliothek</h2>
-    <label class="search"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="sr">Lieder suchen</span><input id="libSearch" type="search" placeholder="Lied, Originaltitel, Komponist, Liedtext, Buch …  ( / )" autocomplete="off"></label>
+    <label class="search"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="sr">Lieder suchen</span><input id="libSearch" type="search" placeholder="Lied, Originaltitel, Übersetzung, Komponist, Stichwort, Liedtext, Buch …  ( / )" autocomplete="off"></label>
     <div class="seg" id="libInstSeg" role="group" aria-label="Instrument"><button data-linst="" class="on">Alle</button><button data-linst="klavier">Klavier</button><button data-linst="gitarre">Gitarre</button><button data-linst="cajon">Cajón</button></div>
     <label class="inl">Komplexität <select id="libMax"><option value="10">alle</option><option value="2">bis 2</option><option value="3">bis 3</option><option value="5">bis 5</option><option value="7">bis 7</option></select></label>
     <button data-close class="icon" aria-label="Bibliothek schließen">✕</button>
@@ -155,7 +199,7 @@
   </div>
   <footer class="libfoot row">
     <label class="btn">Lied öffnen …<input id="file2" type="file" accept=".mxl,.mxlbook,.json,.musicxml,.xml,.zip" hidden></label>
-    <button id="libExport" title="Alle Lieder als Liedpakete (.mxl) mit Versionen, dazu Marken, Bücher mit Covern und Erfolge, in einer ZIP-Datei">Liederbuch herunterladen</button><label class="btn" title="Eine heruntergeladene Liederbuch-Datei oder ein Buchpaket einlesen; vorhandene Lieder bleiben erhalten">Liederbuch oder Buch einlesen<input id="libImport" type="file" accept=".zip,.mxlbook,.gz,.json,.mxl,application/zip,application/gzip,application/json" hidden></label><span id="libMsg" class="mute"></span>
+    <button id="libExport" title="Alle Lieder als Liedpakete (.mxl) mit Versionen, dazu Marken, Bücher mit Covern und Erfolge, in einer ZIP-Datei">Liederbuch herunterladen</button><button id="libDrive" hidden title="Das ganze Liederbuch in deinem Google Drive sichern (Ordner „Musik Tool“)">In Drive sichern</button><button id="libDriveOpen" hidden title="Sicherungen und Eingang in Google Drive: wiederherstellen oder Dateien einlesen">Aus Drive …</button><label class="btn" title="Eine heruntergeladene Liederbuch-Datei oder ein Buchpaket einlesen; vorhandene Lieder bleiben erhalten">Liederbuch oder Buch einlesen<input id="libImport" type="file" accept=".zip,.mxlbook,.gz,.json,.mxl,application/zip,application/gzip,application/json" hidden></label><span id="libMsg" class="mute"></span>
   </footer>
 </dialog>
 <dialog id="bookDlg">
@@ -166,6 +210,21 @@
   <div class="coverbox"><div id="coverPrev"></div><div class="row"><label class="btn">Cover wählen<input id="coverFile" type="file" accept="image/*" hidden></label><button id="coverDel">Cover entfernen</button></div></div>
   <p id="bookMsg" class="mute"></p>
   <div class="row"><button id="bookDl" title="Cover, Buchangaben und alle Lieder des Buchs mit ihren Stufen als Buchpaket (.mxlbook)">Buch herunterladen</button><button id="bookDel">Buch löschen</button><button data-close>Abbrechen</button><button id="bookSave" class="pri">Speichern</button></div>
+</dialog>
+<dialog id="songDlg" class="form" aria-labelledby="songDlgH">
+  <h2 id="songDlgH">Angaben zum Lied</h2>
+  <p class="mute">Gilt für alle Versionen dieses Lieds und wird mit dem Lied heruntergeladen.</p>
+  <label>Titel <input id="siTitle" autocomplete="off"></label>
+  <label>Originaltitel <input id="siOrig" autocomplete="off" placeholder="z. B. いつも何度でも"></label>
+  <label>Übersetzung des Originaltitels
+    <span class="row"><input id="siTrans" autocomplete="off" placeholder="z. B. Immer und immer wieder"><a id="siTransLink" class="btn small" target="_blank" rel="noopener" title="Öffnet den Google Übersetzer mit dem Originaltitel in einem neuen Tab. Das Ergebnis trägst du hier ein.">Übersetzen ↗</a></span></label>
+  <label>Komponist <input id="siComposer" autocomplete="off"></label>
+  <label>Texter <input id="siLyricist" autocomplete="off"></label>
+  <label>Stichwörter <input id="siTags" autocomplete="off" placeholder="z. B. Film, Walzer (mit Komma trennen)"></label>
+  <label>Notizen <textarea id="siInfo" rows="4" placeholder="Infos zum Stück, Übehinweise …"></textarea></label>
+  <div class="row two"><label>Buch <select id="siBook"></select></label><label>Seite <input id="siPage" type="number" min="1" step="1" inputmode="numeric"></label></div>
+  <p id="siMsg" class="warn" role="alert"></p>
+  <div class="row"><button data-close>Abbrechen</button><button id="siSave" class="pri">Speichern</button></div>
 </dialog>
 <dialog id="staleDlg" aria-labelledby="staleH">
   <h2 id="staleH">Alte Lieder im Buch</h2>
@@ -189,6 +248,7 @@
     <tr><td>Pos1</td><td>Zum Anfang</td></tr>
     <tr><td>↑ / ↓</td><td>Stufe höher / tiefer</td></tr>
     <tr><td>M</td><td>Marke setzen oder entfernen</td></tr>
+    <tr><td>L</td><td>Schleife: 1× Anfang, 2× Ende (jeweils aktueller Takt), 3× aus</td></tr>
     <tr><td>Fußschalter</td><td>wie in den Einstellungen gewählt, z. B. Takt zurück</td></tr>
     <tr><td>SL ◀◀ / ▶▶</td><td>Takt zurück / vor</td></tr>
     <tr><td>SL Play</td><td>Start / Stopp (Spielen, Anhören)</td></tr>
@@ -202,9 +262,12 @@
 </dialog>
 <dialog id="progressDlg">
   <h2>Erfolge</h2>
+  <p id="practiceTime" class="mute"></p>
+  <section id="todayBox" hidden aria-labelledby="todayH"><h3 id="todayH">Heute üben</h3><ul id="todayList" class="list today"></ul></section>
   <ul id="progressList" class="list"></ul>
   <div class="row"><button data-close class="pri">Schließen</button></div>
 </dialog>
+<script type="module" src="js/offline.js"></script>
 <script type="module" src="js/app.js?v=2a8737d"></script>
 </body>
 </html>

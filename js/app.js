@@ -1,5 +1,7 @@
 import { Midi, COLORS, HAND_LED, LEVELS, ledColor, PAD_LED, PADS_UP_LED, PADS_DOWN_LED } from './midi.js';
 import { settings, progress, library, accuracy, songPrefs, bookShelf, exportAll, importAll } from './storage.js';
+import { storageInfo, askPersist, backup, backupDone } from './storage.js';
+import { cleanInfo, songSubtitle, translateUrl, backupDue, fmtBytes } from './songinfo.js';
 import { measureOf, songLength, velocityAt } from './song.js';
 import { Player } from './player.js';
 import { RollView } from './view.js';
@@ -16,6 +18,8 @@ import { isBook, readBook, bookZip, bookFileName } from './bookfile.js';
 import { keyOptions, registerOptions } from './transpose.js';
 import { Sound } from './sound.js';
 import { Link } from './link.js';
+import { problemSpots, dailyAccuracy, practiceTime, suggestions, runCount } from './practice.js';
+import { initDriveUi } from './driveui.js';
 
 const $ = id => document.getElementById(id);
 const midi = new Midi();
@@ -40,6 +44,7 @@ let pkg = null, inst = 'klavier', levelIdx = 0, keyOpts = [], keyIdx = 0, regOpt
 const lvls = () => (pkg ? instrumentLevels(pkg, inst) : []);
 
 function openPackage(p, want = {}) {
+  endRun(true); clearLoop(); // Fortschritt: angefangenen Durchgang des alten Lieds sichern
   pkg = p;
   const prefs = { ...(songPrefs.get(pkg.title) || {}), ...want };
   const insts = packageInstruments(pkg);
@@ -217,6 +222,7 @@ function currentTransform() {
 
 // Zeigt die gewählte Stufe in der gewählten Tonart. keepPlace: im selben Takt bleiben.
 function showLevel(keepPlace) {
+  endRun(true); // Fortschritt: angefangenen Durchgang der alten Stufe sichern
   const lv = lvls()[levelIdx];
   const tr = currentTransform();
   const measure = keepPlace && player.song ? measureOf(player.song, player.pos) : 0;
@@ -234,7 +240,7 @@ function showLevel(keepPlace) {
   if (measure) player.seek(measure * song.beatsPerMeasure);
   runStart = Date.now();
   $('songTitle').textContent = song.title;
-  $('songSub').textContent = [song.titleOriginal, song.composer].filter(Boolean).join(' · ') || ' ';
+  $('songSub').textContent = songSubtitle({ ...pkg, composer: song.composer }) || ' ';
   $('levelName').textContent = lv ? `${lv.level} · ${lv.name}${lv.kind === 'original' && !/original/i.test(lv.name) ? ' (Original)' : ''}` : '–';
   $('level').title = lv?.description || '';
   const warn = checkPackage(pkg, tr);
@@ -245,6 +251,7 @@ function showLevel(keepPlace) {
   midi.notify(song.title, lv ? `Stufe ${lv.level} ${lv.name}` : 'Bereit');
   sendSong();
   syncChordBox();
+  levelShown();
   lastMeasure = -1;
   update();
 }
@@ -277,13 +284,15 @@ $('regSel').onchange = e => {
 
 // Ansicht: Notenblatt, Kombiniert (beide Hände in einem System) oder Notenbahn
 const isSheet = v => v === 'sheet' || v === 'combined';
-function sheetOpts() { return { layout: cfg.view === 'combined' ? cfg.combo : 'staves', colors: cfg.handColors }; }
+const hideEmptyOn = () => cfg.hideEmpty ?? innerWidth < 900; // leeres System ausblenden: Vorgabe nur auf schmalen Bildschirmen
+function sheetOpts() { return { layout: cfg.view === 'combined' ? cfg.combo : 'staves', colors: cfg.handColors, hideEmpty: hideEmptyOn() }; }
 function setView(v) {
   cfg = settings.set({ view: v });
   document.querySelectorAll('[data-view]').forEach(x => x.classList.toggle('on', x.dataset.view === v));
   $('main').classList.toggle('sheet', isSheet(v));
   $('comboBox').hidden = v !== 'combined';
   $('colorBox').hidden = !isSheet(v);
+  $('emptyBox').hidden = v !== 'sheet';
   view.keysOnly = isSheet(v);
   if (player.song) { sheet.load(player.song.xml, sheetOpts()).catch(err => { $('sheetMsg').textContent = 'Notenblatt konnte nicht angezeigt werden: ' + err.message; }); sendSong(); }
   sheet.show(isSheet(v));
@@ -298,6 +307,8 @@ document.querySelectorAll('[data-combo]').forEach(b => b.onclick = () => {
 document.querySelectorAll('[data-combo]').forEach(x => x.classList.toggle('on', x.dataset.combo === cfg.combo));
 $('handColors').checked = cfg.handColors;
 $('handColors').onchange = e => { cfg = settings.set({ handColors: e.target.checked }); sheet.setColors(cfg.handColors); sendSong(); };
+$('hideEmpty').checked = hideEmptyOn();
+$('hideEmpty').onchange = e => { cfg = settings.set({ hideEmpty: e.target.checked }); setView(cfg.view); };
 
 async function loadDemo() { const res = await fetch('songs/ode-an-die-freude.json'); return toPackage(await res.json()); }
 $('demo').onclick = async () => openPackage(await loadDemo());
@@ -315,6 +326,10 @@ $('file').onchange = $('file2').onchange = async e => {
     if (p.levels.length) levelSong(p, p.levels[0]); // prüft, ob die Datei lesbar ist
     openPackage(p);
     const r = await library.put(p);
+    // Das Lied wurde hier umbenannt oder hat von Hand bearbeitete Angaben: so zeigen, wie es gespeichert ist
+    const saved = await library.entry(r.title);
+    if (saved && (r.title !== p.title || saved.shared)) openPackage(toPackage(saved.pkg));
+    if (p.book && saved && !saved.book) await library.setMeta(r.title, { book: p.book });
     if (r.count > 1) $('songSub').textContent += ` · ${r.isNew ? 'neue ' : ''}Version ${r.version} von ${r.count} (in „Meine Lieder“ wählbar)`;
   } catch (err) { $('songSub').textContent = 'Konnte die Datei nicht lesen oder speichern: ' + err.message; }
   e.target.value = '';
@@ -355,7 +370,7 @@ midi.addEventListener('noteon', e => { view.pressed.add(e.detail.pitch); player.
 midi.addEventListener('noteoff', e => { view.pressed.delete(e.detail.pitch); player.noteOff(e.detail.pitch); });
 // Pedale: was sie tun, steht in den Einstellungen. Haltepedal = der Spieler reagiert nicht, das Pedal hält nur den Klang.
 let learnFoot = false;
-const PEDAL_ACTIONS = { back: () => player.back(), mark: () => prevMark(), start: () => toStart(), play: () => togglePlay() };
+const PEDAL_ACTIONS = { back: () => player.back(), mark: () => prevMark(), start: () => toStart(), play: () => togglePlay(), loop: () => toLoopStart() };
 midi.addEventListener('pedal', e => {
   const { key, down } = e.detail;
   if (learnFoot && down && key !== '64') {
@@ -656,32 +671,199 @@ $('linkRenew').onclick = () => { link.renew(); drawQr(); };
 if (settings.get().remote) addEventListener('load', () => link.start());
 
 // ---------- Erfolge ----------
+// Ein Durchgang wird gespeichert, wenn das Lied zu Ende ist, und als Teil (part), wenn man mittendrin aufhört:
+// zum Anfang springt, Modus, Hände, Stufe oder Lied wechselt, eine Schleife setzt oder löst oder die Seite verlässt,
+// sofern mindestens MIN_STROKES Anschläge gezählt wurden. Die Zählung je Takt (player.bars) geht mit.
+const MIN_STROKES = 8, IDLE_MS = 30000;
 let runStart = Date.now();
-function saveProgress() {
+let runKey = '';                     // Tonart und Lage, in der der Durchgang gespielt wird
+let activeMs = 0, lastAct = 0, lastStrokes = 0; // Übungszeit: nur die Zeit zwischen Anschlägen, Pausen bis 30 s
+const strokeCount = () => player.stats.hits + player.stats.wrong + player.stats.misses;
+function resetRun() {
+  player.resetStats();
+  runStart = Date.now(); activeMs = 0; lastAct = 0; lastStrokes = 0;
+}
+function saveProgress(part = false) {
   if (!player.song) return;
+  if (!player.stats.hits && !player.stats.wrong) { resetRun(); return; } // nur zugeschaut, keine Taste gedrückt
+  // Mitten im Lied eingestiegen und bis zum Ende gespielt zählt auch nur als Teil
+  const whole = player.mode === 'learn' ? player.steps.length : player.song.notes.filter(n => player.hands.includes(n.hand)).length;
+  if (player.loop || player.stats.hits + player.stats.misses < 0.8 * whole) part = true;
   progress.add(player.song.title, {
     date: new Date().toISOString(), mode: player.mode, hands: player.hands.join(''),
-    level: player.song.level, instrument: player.song.instrument || "klavier", scale: 10, key: [keyOpts[keyIdx]?.label, regIdx ? regOpts[regIdx]?.label : ''].filter(Boolean).join(', '),
-    drill: player.drill || undefined, tempo: player.tempo, seconds: Math.round((Date.now() - runStart) / 1000), ...player.stats,
+    level: player.song.level, instrument: player.song.instrument || "klavier", scale: 10, key: runKey,
+    drill: player.drill || undefined, tempo: player.tempo, seconds: Math.max(1, Math.round(activeMs / 1000)), ...player.stats,
+    bars: Object.keys(player.bars).length ? player.bars : undefined,
+    part: part ? 1 : undefined, loop: player.loop ? [player.loop.a, player.loop.b] : undefined,
   });
-  player.stats = { hits: 0, misses: 0, wrong: 0, jumps: 0, jumpsClean: 0 };
-  runStart = Date.now();
+  resetRun();
+  showSpots();
 }
+// Angefangenen Durchgang sichern. discard: was zu kurz zum Speichern ist, verwerfen (Lied oder Stufe wechselt)
+function endRun(discard = false) {
+  if (player.song && player.mode !== 'listen' && strokeCount() >= MIN_STROKES) saveProgress(true);
+  else if (discard) resetRun();
+}
+player.addEventListener('change', () => {
+  const n = strokeCount();
+  if (n === lastStrokes) return;
+  const now = Date.now();
+  if (lastAct) activeMs += Math.min(now - lastAct, IDLE_MS);
+  lastAct = now; lastStrokes = n;
+});
+// Zum Anfang gesprungen: ein neuer Durchgang beginnt
+player.addEventListener('seeked', e => { if (e.detail.from === 0 && !player.loop && !player.drill) endRun(); });
+// Modus oder Hände wechseln: vorher sichern (in der Capture-Phase, also bevor der Knopf umschaltet)
+document.addEventListener('click', e => { if (e.target.closest?.('[data-mode],[data-hands]')) endRun(); }, true);
+addEventListener('pagehide', () => endRun());
+function levelShown() {
+  runKey = [keyOpts[keyIdx]?.label, regIdx ? regOpts[regIdx]?.label : ''].filter(Boolean).join(', ');
+  syncLoop(true);
+  showSpots();
+}
+
+// ---------- A–B-Schleife: Taktbereich wiederholen (Lernen, Spielen, Anhören) ----------
+// Knopf oder Taste L: 1. Mal = Anfang (aktueller Takt), 2. Mal = Ende (aktueller Takt), 3. Mal = aus
+let loopA = null; // Anfang ist gewählt, das Ende noch nicht
+const barsLabel = (a, b) => (a === b ? `T. ${a + 1}` : `T. ${a + 1}–${b + 1}`);
+function setLoop(a, b = a) {
+  loopA = null;
+  if (!player.song) return false;
+  endRun();
+  let ok = true;
+  if (a == null) player.setLoop(null);
+  else {
+    if (player.drill) setDrill(false);
+    ok = player.setLoop(a, b);
+    if (ok) midi.notify('Schleife', `Takt ${player.loop.a + 1}-${player.loop.b + 1}`);
+    else midi.notify('Keine Toene', 'in diesen Takten');
+  }
+  syncLoop(true);
+  return ok;
+}
+function clearLoop() { loopA = null; if (player.loop) player.setLoop(null); syncLoop(true); }
+function loopClick() {
+  if (!player.song) return;
+  if (player.loop) { setLoop(null); midi.notify('Schleife', 'aus'); }
+  else if (loopA == null) { loopA = curMeasure(); midi.notify('Schleife ab', `Takt ${loopA + 1}`); syncLoop(true); }
+  else setLoop(loopA, curMeasure());
+}
+function toLoopStart() { if (player.loop) player.toLoopStart(); else toStart(); }
+let loopSig = null;
+function syncLoop(force = false) {
+  const l = player.loop;
+  const sig = l ? `${l.a}-${l.b}` : loopA != null ? `a${loopA}` : '';
+  if (!force && sig === loopSig) return;
+  loopSig = sig;
+  const b = $('loopBtn');
+  b.textContent = l ? `Schleife ${barsLabel(l.a, l.b)}` : loopA != null ? `Schleife T. ${loopA + 1}–?` : 'Schleife';
+  b.classList.toggle('on', !!l); b.classList.toggle('pending', !l && loopA != null);
+  b.setAttribute('aria-pressed', String(!!l));
+  const bpmM = player.song?.beatsPerMeasure || 4;
+  sheet.setLoop(l ? player.loopRange : loopA != null ? [loopA * bpmM, (loopA + 1) * bpmM] : null);
+}
+player.addEventListener('change', () => syncLoop());
+player.addEventListener('looped', () => midi.notify('Schleife', statsText()));
+$('loopBtn').onclick = loopClick;
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA' || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code === 'KeyL' && !document.querySelector('dialog[open]')) { e.preventDefault(); loopClick(); }
+});
+
+// ---------- Problemstellen: Takte mit den meisten Fehlern (practice.js), üben = Schleife im Lernmodus ----------
+// Lied (und Stufe) öffnen und, wenn a angegeben ist, die Takte a–b im Lernmodus als Schleife setzen
+async function practiceAt(title, { instrument, level, a, b } = {}) {
+  const want = level != null ? { inst: instrument || 'klavier', level, scale: 10 } : {};
+  if (pkg?.title !== title || (want.inst && want.inst !== inst)) {
+    const saved = await library.get(title);
+    if (!saved) return false;
+    if (want.inst) songPrefs.set(title, want);
+    openPackage(toPackage(saved), want);
+    library.touch(title);
+  } else if (level != null) {
+    const i = lvls().findIndex(l => l.level === level);
+    if (i >= 0) setLevel(i);
+  }
+  if (a != null) {
+    if (player.mode !== 'learn') document.querySelector('[data-mode=learn]').click();
+    setLoop(a, b ?? a);
+  }
+  return true;
+}
+// Kompakt in der Seitenleiste: die Problemstellen der aktuellen Stufe
+function showSpots() {
+  const song = player.song;
+  const spots = song && pkg ? problemSpots(progress.all()[song.title], { level: song.level, instrument: song.instrument || 'klavier', max: 4 }) : [];
+  $('spotsBox').hidden = !spots.length;
+  $('spotList').innerHTML = spots.map(s => `<button data-a="${s.a}" data-b="${s.b}" title="Trefferquote ${s.acc} % in den letzten ${s.runs} Durchgängen. Als Schleife im Lernmodus üben.">${barsLabel(s.a, s.b)} · ${s.acc} % · üben</button>`).join('');
+}
+$('spotList').onclick = e => {
+  const b = e.target.closest('[data-a]');
+  if (b && pkg) practiceAt(pkg.title, { a: +b.dataset.a, b: +b.dataset.b });
+};
 
 const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const HANDS = { R: 'Melodie', L: 'Bass', RL: 'beide Hände' };
+const fmtDur = s => (s < 60 ? `${s} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`);
+const fmtDay = day => `${+day.slice(8)}.${+day.slice(5, 7)}.`;
+// Kleine Verlaufsgrafik: Trefferquote je Übungstag als Linie, gestrichelt die 90 %
+function trendSvg(days) {
+  const W = Math.max(40, Math.min(150, (days.length - 1) * 22 + 16)), H = 40, pad = 6;
+  const lo = Math.min(60, ...days.map(d => d.acc));
+  const x = i => (days.length === 1 ? W / 2 : pad + i * (W - 2 * pad) / (days.length - 1));
+  const y = v => pad + (100 - v) * (H - 2 * pad) / (100 - lo);
+  const pts = days.map((d, i) => `${x(i).toFixed(1)},${y(d.acc).toFixed(1)}`);
+  return `<svg width="${W + 26}" height="${H}" viewBox="0 0 ${W + 26} ${H}" role="img" aria-label="Trefferquote je Übungstag: ${days.map(d => `${fmtDay(d.day)} ${d.acc} %`).join(', ')}">`
+    + `<line class="tgoal" x1="0" x2="${W}" y1="${y(90)}" y2="${y(90)}"/><text class="tgl" x="${W + 4}" y="${y(90) + 3.5}">90 %</text>`
+    + (days.length > 1 ? `<polyline class="tline" points="${pts.join(' ')}"/>` : '')
+    + days.map((d, i) => `<circle class="tdot" cx="${x(i).toFixed(1)}" cy="${y(d.acc).toFixed(1)}" r="4"><title>${fmtDay(d.day)}: ${d.acc} % · ${d.runs} ${d.runs === 1 ? 'Durchgang' : 'Durchgänge'} · ${fmtDur(d.seconds)}</title></circle>`).join('')
+    + '</svg>';
+}
+let todayItems = [], spotItems = []; // was hinter den Knöpfen im Erfolge-Dialog steckt
 async function renderProgress() {
   const all = progress.all();
-  const lib = Object.fromEntries((await library.all()).map(e => [e.title, true]));
-  const titles = [...new Set([...Object.keys(all), ...Object.keys(lib)])];
+  const entries = await library.all();
+  const lib = Object.fromEntries(entries.map(e => [e.title, true]));
+  if (pkg) lib[pkg.title] = true; // das geöffnete Lied lässt sich auch ohne Ablage üben
+  // Übungszeit
+  const time = practiceTime(all);
+  $('practiceTime').innerHTML = time.week ? `Geübt: heute <b>${time.today ? fmtDur(time.today) : 'noch nicht'}</b> · diese Woche <b>${fmtDur(time.week)}</b>` : '';
+  // Heute üben: Vorschläge aus allen Liedern mit Durchgängen
+  const levels = {};
+  for (const p of [...entries.filter(e => all[e.title]).map(e => toPackage(e.pkg)), ...(pkg && all[pkg.title] ? [pkg] : [])]) {
+    levels[p.title] = Object.fromEntries(packageInstruments(p).map(k => [k, instrumentLevels(p, k).map(l => l.level)]));
+  }
+  todayItems = suggestions(all, { levels });
+  const name = t => `„${esc(t)}“`;
+  $('todayBox').hidden = !todayItems.length;
+  $('todayList').innerHTML = todayItems.map((s, i) => {
+    const [text, btn] = s.kind === 'spot' ? [`Problemstelle ${barsLabel(s.a, s.b)} in ${name(s.title)} (${s.acc} %)`, 'Üben']
+      : s.kind === 'next' ? [`${name(s.title)}: ${s.acc} % auf Stufe ${s.from} → Stufe ${s.level} probieren`, `Stufe ${s.level}`]
+      : [`${name(s.title)} seit ${s.days} Tagen nicht geübt`, 'Öffnen'];
+    return `<li><span>${text}</span><button data-today="${i}">${btn}</button></li>`;
+  }).join('');
+  // Je Lied: Zahlen, Verlauf und Problemstellen der zuletzt geübten Stufe; zuletzt Geübtes zuerst
+  spotItems = [];
+  const lastDate = t => all[t]?.[all[t].length - 1]?.date || '';
+  const titles = [...new Set([...Object.keys(all), ...Object.keys(lib)])].sort((a, b) => lastDate(b).localeCompare(lastDate(a)));
   $('progressList').innerHTML = titles.length ? titles.map(t => {
     const runs = all[t] || [];
-    const best = runs.reduce((m, r) => Math.max(m, accuracy(r)), 0);
+    const best = runs.reduce((m, r) => (r.part ? m : Math.max(m, accuracy(r))), 0);
     const last = runs[runs.length - 1];
-    const lastTxt = last ? `${new Date(last.date).toLocaleDateString('de-DE')} · ${last.level ? 'Stufe ' + last.level + ' · ' : ''}${last.mode === 'play' ? 'Spielen' : 'Lernen'} · ${HANDS[last.hands] || last.hands} · ${Math.round(last.tempo * 100)} % · ${accuracy(last)} %` : 'noch nicht gespielt';
-    const levels = [...new Set(runs.map(r => r.level).filter(Boolean))].sort();
-    const perLevel = levels.map(l => `Stufe ${l}: ${runs.filter(r => r.level === l).reduce((m, r) => Math.max(m, accuracy(r)), 0)} %`).join(' · ');
-    return `<li><div><b>${esc(t)}</b><span class="mute">${runs.length} Durchgänge · beste Trefferquote ${best} %${perLevel ? '<br>' + esc(perLevel) : ''}<br>Zuletzt: ${esc(lastTxt)}</span></div>${lib[t] ? `<button data-open="${esc(t)}">Öffnen</button>` : ''}</li>`;
+    const lastTxt = last ? `${new Date(last.date).toLocaleDateString('de-DE')} · ${last.level ? 'Stufe ' + last.level + ' · ' : ''}${last.mode === 'play' ? 'Spielen' : 'Lernen'} · ${HANDS[last.hands] || last.hands} · ${Math.round(last.tempo * 100)} % · ${accuracy(last)} %${last.part ? ' (Teil)' : ''}` : 'noch nicht gespielt';
+    const levelsDone = [...new Set(runs.filter(r => !r.part).map(r => r.level).filter(Boolean))].sort((a, b) => a - b);
+    const perLevel = levelsDone.map(l => `Stufe ${l}: ${runs.filter(r => r.level === l && !r.part).reduce((m, r) => Math.max(m, accuracy(r)), 0)} %`).join(' · ');
+    const secs = runs.reduce((s, r) => s + (r.seconds || 0), 0);
+    // Verlauf und Problemstellen gelten für die zuletzt geübte Stufe
+    const f = last && last.scale === 10 ? { level: last.level, instrument: last.instrument || 'klavier' } : {};
+    const days = dailyAccuracy(runs, f);
+    const trend = days.length ? `<div class="trend">${trendSvg(days)}<span class="mute">Trefferquote je Übungstag${f.level ? ', Stufe ' + f.level : ''}: zuletzt <b>${days[days.length - 1].acc} %</b></span></div>` : '';
+    const spots = lib[t] && f.level ? problemSpots(runs, { ...f, max: 4 }) : [];
+    const spotHtml = spots.length ? `<div class="spots"><span class="mute">Problemstellen:</span>${spots.map(s => {
+      spotItems.push({ title: t, ...f, a: s.a, b: s.b });
+      return `<button data-spot="${spotItems.length - 1}" title="Als Schleife im Lernmodus üben">${barsLabel(s.a, s.b)} · ${s.acc} % · üben</button>`;
+    }).join('')}</div>` : '';
+    return `<li><div><b>${esc(t)}</b><span class="mute">${runCount(runs)} Durchgänge${secs ? ' · ' + fmtDur(secs) + ' geübt' : ''}${best ? ` · beste Trefferquote ${best} %` : ''}${perLevel ? '<br>' + esc(perLevel) : ''}<br>Zuletzt: ${esc(lastTxt)}</span>${trend}${spotHtml}</div>${lib[t] ? `<button data-open="${esc(t)}">Öffnen</button>` : ''}</li>`;
   }).join('') : '<li class="mute">Noch keine Erfolge. Spiel ein Lied bis zum Ende.</li>';
 }
 async function openSaved(title) {
@@ -692,10 +874,16 @@ async function openSaved(title) {
   return true;
 }
 $('progressList').onclick = async e => {
+  const sp = spotItems[e.target.closest('[data-spot]')?.dataset.spot];
+  if (sp) { if (await practiceAt(sp.title, sp)) $('progressDlg').close(); return; }
   const t = e.target.closest('[data-open]')?.dataset.open;
-  if (t && await openSaved(t)) $('progressDlg').close();
+  if (t && (t === pkg?.title || await openSaved(t))) $('progressDlg').close();
 };
-$('progressBtn').onclick = async () => { await renderProgress(); $('progressDlg').showModal(); };
+$('todayList').onclick = async e => {
+  const s = todayItems[e.target.closest('[data-today]')?.dataset.today];
+  if (s && await practiceAt(s.title, s)) $('progressDlg').close();
+};
+$('progressBtn').onclick = async () => { endRun(); await renderProgress(); $('progressDlg').showModal(); };
 
 // ---------- Meine Lieder ----------
 // Kennzahlen eines Lieds (aus dem Original bzw. der höchsten Stufe), zwischengespeichert pro Paket
@@ -754,11 +942,11 @@ async function loadLibrary() {
     const lv = {};
     for (const l of p.levels) (lv[instrumentOf(l)] ||= []).push(l);
     const orig = Object.fromEntries(Object.keys(lv).map(k => [k, originalLevel(p, k)?.level]));
-    const doneRuns = runs.filter(r => accuracy(r) >= 90 && r.scale === 10);
+    const doneRuns = runs.filter(r => accuracy(r) >= 90 && r.scale === 10 && !r.part);
     const done = new Set(doneRuns.map(r => (r.instrument || 'klavier') + ':' + r.level));
-    const best = runs.reduce((m, r) => Math.max(m, accuracy(r)), 0);
+    const best = runs.reduce((m, r) => (r.part ? m : Math.max(m, accuracy(r))), 0);
     const last = runs.length ? runs[runs.length - 1].date : null;
-    const hay = norm([e.title, p.titleOriginal, p.composer, p.lyricist, p.origin, p.info, ...(p.lyrics || []), e.book, ...(p.tags || [])].join(' '));
+    const hay = norm([e.title, p.titleOriginal, p.titleTranslation, p.composer, p.lyricist, p.origin, p.info, ...(p.lyrics || []), e.book, ...(p.tags || [])].join(' '));
     // Fassungen (Versionen) mit eigenen Stufen und Tonart, damit die Liste alle zeigt
     const vers = (e.versions || []).length > 1 ? e.versions.map(v => {
       const vp = toPackage(v.pkg), vlv = {};
@@ -866,7 +1054,7 @@ function renderSongList() {
     const head = (searching || lib.book in LIB_SPECIAL) && lib.songSort === 'book' && x.e.book !== prev ? `<li class="grp">${esc(x.e.book || 'Ohne Buch')}</li>` : '';
     prev = x.e.book;
     const no = x.e.book ? x.p.page ? 'S. ' + x.p.page : x.e.bookOrder ?? '' : '';
-    const sub = [x.p.titleOriginal, x.p.composer].filter(Boolean).join(' · ');
+    const sub = songSubtitle(x.p);
     return head + `<li><button class="song${lib.song === x.e.title ? ' on' : ''}" data-song="${esc(x.e.title)}">
       <span class="no">${esc(no)}</span>
       <span class="st"><b>${mark(x.e.title)}${x.e.fav ? ' <span class="fav" title="Favorit">★</span>' : ''}${pkg?.title === x.e.title ? ' <span class="pill small">offen</span>' : ''}</b><span class="mute">${mark(sub)}</span></span>
@@ -915,18 +1103,20 @@ function renderInfo() {
     + (v.id === e.active ? '<b>aktiv</b>' : `<button class="small" data-act="${esc(e.title)}" data-ver="${v.id}">Aktiv setzen</button><button class="small" data-delver="${esc(e.title)}" data-ver="${v.id}">Löschen</button>`)
     + '</li>').join('') + '</ul>';
   box.innerHTML = `<div class="infohead">${coverHtml(b || { name: e.title }, 'wide')}<div><h3>${esc(e.title)}</h3>
-    <p class="mute">${esc([p.titleOriginal, p.composer].filter(Boolean).join(' · '))}</p>
+    <p class="mute">${esc(songSubtitle(p))}</p>
     <p class="mute">${b ? esc(b.name) + (p.page ? ' · S. ' + p.page : '') : 'Ohne Buch'}</p></div></div>
     ${fass}${arr || '<p class="mute">Dieses Lied hat kein Notenblatt.</p>'}
     <button class="pri wide" data-openpick="${esc(e.title)}">Öffnen${lib.pick.level ? ` · ${INSTRUMENTS[lib.pick.inst]} Stufe ${lib.pick.level}${lvName ? ' (' + esc(lvName) + ')' : ''}` : ''}</button>
     <dl>${st ? `<dt>Länge</dt><dd>${st.measures} Takte · etwa ${fmtMin(st.minutes)} bei ${st.bpm} BPM</dd><dt>Noten</dt><dd>${st.notes} im Original (rechts ${st.right}, links ${st.left})</dd>` : ''}
     <dt>Geübt</dt><dd>${x.runs.length ? `${x.runs.length}× · beste ${x.best} % · ${Math.round(practice / 60)} min` : 'noch nicht'}</dd>
     ${x.last ? `<dt>Zuletzt</dt><dd>${new Date(x.last).toLocaleDateString('de-DE')}</dd>` : ''}
-    <dt>Marken</dt><dd>${(e.marks || []).length}</dd>${p.source ? `<dt>Quelle</dt><dd>${esc(p.source)}</dd>` : ''}</dl>
+    <dt>Marken</dt><dd>${(e.marks || []).length}</dd>${p.source ? `<dt>Quelle</dt><dd>${esc(p.source)}</dd>` : ''}
+    ${p.lyricist ? `<dt>Text</dt><dd>${esc(p.lyricist)}</dd>` : ''}${p.tags?.length ? `<dt>Stichwörter</dt><dd>${esc(p.tags.join(', '))}</dd>` : ''}</dl>
     ${p.info ? `<p class="pre small">${esc(p.info)}</p>` : ''}
     ${p.lyrics?.length ? `<details><summary>Weitere Strophen</summary><p class="pre small">${p.lyrics.map(esc).join('\n\n')}</p></details>` : ''}
     <label class="inl">Buch <select data-book="${esc(e.title)}">${bookOptions(e.book || '')}</select></label>
-    <div class="row"><button data-fav="${esc(e.title)}" aria-pressed="${!!e.fav}">${e.fav ? '★ Favorit' : '☆ Favorit'}</button>
+    <div class="row"><button data-editsong="${esc(e.title)}" title="Titel, Originaltitel und Übersetzung, Komponist, Texter, Stichwörter, Notizen, Buch und Seite">Angaben bearbeiten</button>
+      <button data-fav="${esc(e.title)}" aria-pressed="${!!e.fav}">${e.fav ? '★ Favorit' : '☆ Favorit'}</button>
       <button data-dl="${esc(e.title)}" title="Als Liedpaket (.mxl) mit allen Stufen, Bildern und Vorschaubild; MuseScore öffnet das Original">Herunterladen</button>
       <button data-del="${esc(e.title)}">Löschen</button></div>
     <details><summary>Versionen (${e.versions.length})</summary>${vlist}</details>`;
@@ -1014,11 +1204,14 @@ $('libInfo').onclick = async e => {
     const p = await library.get(dl.dataset.dl);
     if (!p) return;
     dl.disabled = true; dl.textContent = 'Wird gepackt …';
-    try { download(await packSong(toPackage(p)), fileNameFor(p)); }
+    const inBook = libData.songs.find(s => s.e.title === dl.dataset.dl)?.e.book; // Buch steht am Eintrag, soll aber mit in die Datei
+    try { download(await packSong({ ...toPackage(p), ...(inBook ? { book: inBook } : {}) }), fileNameFor(p)); }
     catch (err) { $('libMsg').textContent = 'Konnte das Lied nicht packen: ' + err.message; }
     dl.disabled = false; dl.textContent = 'Herunterladen';
     return;
   }
+  const es = e.target.closest('[data-editsong]')?.dataset.editsong;
+  if (es !== undefined) { openSongDlg(es); return; }
   const edit = e.target.closest('[data-editbook]')?.dataset.editbook;
   if (edit !== undefined) { openBookDlg(edit); return; }
   const del = e.target.closest('[data-del]');
@@ -1042,6 +1235,57 @@ $('songsDlg').addEventListener('keydown', async e => {
   renderSongList(); renderInfo();
   $('songList').querySelector('.song.on')?.scrollIntoView({ block: 'nearest' });
 });
+
+// ---------- Angaben zum Lied bearbeiten (gelten für alle Versionen, siehe songinfo.js) ----------
+let songEdit = null; // Titel des Lieds im Dialog
+// „Übersetzen“ öffnet den Google Übersetzer mit dem Originaltitel; ohne Originaltitel gibt es nichts zu übersetzen
+function syncTransLink() {
+  const t = $('siOrig').value.trim(), a = $('siTransLink');
+  if (t) a.href = translateUrl(t); else a.removeAttribute('href');
+  a.setAttribute('aria-disabled', String(!t));
+}
+$('siOrig').addEventListener('input', syncTransLink);
+async function openSongDlg(title) {
+  const e = await library.entry(title);
+  if (!e) return;
+  const p = e.pkg || {};
+  songEdit = title;
+  $('siTitle').value = e.title;
+  $('siOrig').value = p.titleOriginal || '';
+  $('siTrans').value = p.titleTranslation || '';
+  $('siComposer').value = p.composer || '';
+  $('siLyricist').value = p.lyricist || '';
+  $('siTags').value = (Array.isArray(p.tags) ? p.tags : []).join(', ');
+  $('siInfo').value = p.info || '';
+  $('siPage').value = p.page ?? '';
+  const books = [...new Set([...shelf.map(b => b.name), ...(e.book ? [e.book] : [])])];
+  $('siBook').innerHTML = '<option value="">Kein Buch</option>' + books.map(n => `<option value="${esc(n)}"${n === e.book ? ' selected' : ''}>${esc(n)}</option>`).join('');
+  $('siMsg').textContent = '';
+  syncTransLink();
+  $('songDlg').showModal();
+  $('siTitle').focus();
+}
+// Offenes Lied nach geänderten Angaben neu laden, im selben Takt bleiben
+function reopenKeepingPlace(p) {
+  const m = player.song ? curMeasure() : 0;
+  openPackage(p);
+  if (m) gotoMeasure(m);
+}
+$('siSave').onclick = async () => {
+  const old = songEdit;
+  const info = cleanInfo({ title: $('siTitle').value, titleOriginal: $('siOrig').value, titleTranslation: $('siTrans').value, composer: $('siComposer').value,
+    lyricist: $('siLyricist').value, tags: $('siTags').value, info: $('siInfo').value, page: $('siPage').value });
+  if (!info.title) { $('siMsg').textContent = 'Bitte gib dem Lied einen Titel.'; $('siTitle').focus(); return; }
+  try { await library.saveInfo(old, info, { book: $('siBook').value || null }); }
+  catch (err) { $('siMsg').textContent = err.message; if (err.code === 'exists') $('siTitle').focus(); return; }
+  $('songDlg').close();
+  if (lib.song === old) lib.song = info.title;
+  lib.pick = null;
+  cfg = settings.get(); // „zuletzt geöffnet“ ist beim Umbenennen mitgezogen
+  if (pkg?.title === old) { const saved = await library.get(info.title); if (saved) reopenKeepingPlace(toPackage(saved)); }
+  renderSongs();
+};
+$('songDlg').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); $('siSave').click(); } });
 
 // ---------- Buch anlegen und bearbeiten ----------
 let bookEdit = { name: null, song: null, cover: null, meta: null };
@@ -1140,6 +1384,8 @@ async function importBook(files, say) {
   for (const [i, s] of songs.entries()) {
     say(`Lese „${book.name}“: Lied ${i + 1} von ${songs.length} …`);
     // Gleicher Titel schon in einem anderen Buch (z. B. „Leise rieselt der Schnee“ in zwei Büchern): eigenes Lied mit Buchkürzel
+    const known = await library.resolve(s.pkg.title); // hier umbenannt: beim Lied mit dem heutigen Titel ablegen
+    if (known !== s.pkg.title) s.pkg = { ...s.pkg, title: known };
     const other = await library.entry(s.pkg.title);
     if (other?.book && other.book !== book.name) s.pkg = { ...s.pkg, title: `${s.pkg.title} (${book.meta?.short || book.name})` };
     const r = await library.put(s.pkg);
@@ -1196,7 +1442,8 @@ async function packSong(p) {
   return songContainer(p, { preview });
 }
 // Liederbuch = ZIP: liederbuch.json (Bücher, Marken, Erfolge, Einstellungen) und je Liedversion ein Liedpaket (.mxl)
-$('libExport').onclick = async () => {
+// say(Text) meldet den Fortschritt; gibt {blob, total} zurück (auch für die Sicherung in Google Drive, js/drive.js)
+async function libraryZip(say = () => {}) {
   const all = await exportAll();
   const entries = [], songs = [];
   let n = 0;
@@ -1206,7 +1453,7 @@ $('libExport').onclick = async () => {
     const folder = `lieder/${String(si + 1).padStart(3, '0')}-${fileNameFor(e).replace(/\.mxl$/, '')}`;
     const vs = [];
     for (const v of versions) {
-      $('libMsg').textContent = `Packe Lied ${++n} von ${total} …`;
+      say(`Packe Lied ${++n} von ${total} …`);
       const { pkg: vp, ...vmeta } = v;
       const p = toPackage(vp);
       if (p.levels.length) {
@@ -1218,23 +1465,32 @@ $('libExport').onclick = async () => {
     songs.push({ ...meta, versions: vs });
   }
   const data = { ...all, version: 2, songs };
-  const blob = await writeZip([{ name: 'liederbuch.json', data: JSON.stringify(data) }, ...entries]);
+  return { blob: await writeZip([{ name: 'liederbuch.json', data: JSON.stringify(data) }, ...entries]), total };
+}
+async function exportLiederbuch(say) {
+  const { blob, total } = await libraryZip(say);
   download(blob, `liederbuch-${new Date().toISOString().slice(0, 10)}.zip`);
-  $('libMsg').textContent = `Heruntergeladen (${Math.round(blob.size / 1024)} KB, ${total} Liedpakete).`;
+  backupDone();
+  say(`Heruntergeladen (${Math.round(blob.size / 1024)} KB, ${total} Liedpakete).`);
+}
+const runExport = (btn, say) => async () => {
+  btn.disabled = true;
+  try { await exportLiederbuch(say); } catch (err) { say('Konnte das Liederbuch nicht packen: ' + err.message); }
+  btn.disabled = false;
 };
-$('libImport').onchange = async e => {
-  const f = e.target.files[0]; e.target.value = '';
-  if (!f) return;
-  try {
-    let buf = new Uint8Array(await f.arrayBuffer()), data;
+$('libExport').onclick = runExport($('libExport'), msg => { $('libMsg').textContent = msg; });
+// Liederbuch-Datei, Buchpaket oder einzelnes Lied aus Bytes einlesen und mit dem Vorhandenen zusammenführen.
+// Gibt den Meldetext zurück (auch für Wiederherstellen und Eingang aus Google Drive, js/drive.js).
+async function importBytes(name, buf, say = () => {}) {
+    let data;
     if (isZip(buf)) {
       const files = await readZip(buf);
-      if (isBook(files)) { await importBook(files, msg => { $('libMsg').textContent = msg; }); renderSongs(); return; }
+      if (isBook(files)) { let last = ''; await importBook(files, msg => { last = msg; say(msg); }); return last; }
       if (!files.has('liederbuch.json')) {
         // ein einzelnes Liedpaket hier eingelesen: wie „Lied öffnen“ speichern
-        const p = await readSongFile(f.name, buf);
-        await library.put(p); renderSongs();
-        $('libMsg').textContent = `„${p.title}“ gespeichert.`; return;
+        const p = await readSongFile(name, buf);
+        await library.put(p);
+        return `„${p.title}“ gespeichert.`;
       }
       data = JSON.parse(zipText(files.get('liederbuch.json')));
       for (const s of data.songs || []) {
@@ -1247,14 +1503,35 @@ $('libImport').onchange = async e => {
       data.version = 1;
     } else {
       if (buf[0] === 0x1f && buf[1] === 0x8b) buf = new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
-      data = JSON.parse(new TextDecoder().decode(buf));
+      try { data = JSON.parse(new TextDecoder().decode(buf)); } catch { data = null; }
+      const isSong = data ? data.format !== 'musiktool-liederbuch' && (Array.isArray(data.levels) || Array.isArray(data.notes)) : /\.(musicxml|xml)$/i.test(name);
+      if (isSong) {
+        // einzelnes Lied als MusicXML oder älteres JSON-Lied: wie „Lied öffnen“ speichern
+        const p = await readSongFile(name, buf);
+        if (p.levels.length) levelSong(p, p.levels[0]); // prüft, ob die Datei lesbar ist
+        await library.put(p);
+        return `„${p.title}“ gespeichert.`;
+      }
     }
     const r = await importAll(data);
     const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
-    $('libMsg').textContent = `Eingelesen: ${n(r.songsNew, 'neues Lied', 'neue Lieder')}, ${n(r.versionsNew, 'neue Version', 'neue Versionen')}, ${n(r.booksNew, 'neues Buch', 'neue Bücher')}. Vorhandenes bleibt erhalten.`;
+    return `Eingelesen: ${n(r.songsNew, 'neues Lied', 'neue Lieder')}, ${n(r.versionsNew, 'neue Version', 'neue Versionen')}, ${n(r.booksNew, 'neues Buch', 'neue Bücher')}. Vorhandenes bleibt erhalten.`;
+}
+$('libImport').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try {
+    $('libMsg').textContent = await importBytes(f.name, new Uint8Array(await f.arrayBuffer()), msg => { $('libMsg').textContent = msg; });
     renderSongs();
   } catch (err) { $('libMsg').textContent = 'Konnte die Datei nicht einlesen: ' + err.message; }
 };
+// ---------- Google Drive: Sicherung, Wiederherstellen, Eingang (js/drive.js, js/driveui.js) ----------
+initDriveUi({
+  makeZip: async say => (await libraryZip(say)).blob,
+  importBytes,
+  refresh: () => { if ($('songsDlg').open) renderSongs(); },
+  watch: [[library, ['put', 'setActive', 'removeVersion', 'noteVersion', 'setMeta', 'saveInfo', 'remove']], [bookShelf, ['save', 'remove']], [progress, ['add', 'clear']], [songPrefs, ['set']]],
+});
 $('songsBtn').onclick = openLibrary;
 async function openLibrary() {
   if (pkg && !lib.song) lib.song = pkg.title;
@@ -1306,7 +1583,7 @@ $('diagCopy').onclick = async () => {
   try { await navigator.clipboard.writeText(text); $('diagInfo').textContent = 'kopiert, bitte im Chat einfügen'; }
   catch { $('diagInfo').textContent = 'Kopieren ging nicht'; console.log(text); }
 };
-const PEDAL_LABELS = [['back', 'Takt zurück'], ['mark', 'Zur Marke (2× = Marke davor)'], ['start', 'Zum Anfang'], ['play', 'Start/Stopp'], ['sustain', 'Haltepedal (Sustain)'], ['off', 'Nichts']];
+const PEDAL_LABELS = [['back', 'Takt zurück'], ['mark', 'Zur Marke (2× = Marke davor)'], ['start', 'Zum Anfang'], ['loop', 'Zum Schleifenanfang'], ['play', 'Start/Stopp'], ['sustain', 'Haltepedal (Sustain)'], ['off', 'Nichts']];
 for (const id of ['pedalSustain', 'pedalFoot']) {
   $(id).innerHTML = PEDAL_LABELS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
   $(id).value = cfg[id];
@@ -1324,6 +1601,65 @@ $('clearProgress').onclick = () => {
 };
 $('settingsBtn').onclick = () => { $('clearProgress').textContent = 'Alle Erfolge löschen'; delete $('clearProgress').dataset.armed; $('settingsDlg').showModal(); };
 document.querySelectorAll('dialog [data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
+
+// ---------- Dauerhafter Speicher und Sicherung ----------
+// Zeigt in den Einstellungen, ob der Browser die Lieder dauerhaft behält, wie viel belegt ist und wann zuletzt gesichert wurde
+async function showStorage() {
+  const st = await storageInfo();
+  const used = st.usage != null ? ` · ${fmtBytes(st.usage)} belegt${st.quota ? ' von ' + fmtBytes(st.quota) : ''}` : '';
+  $('storeLine').textContent = !st.supported ? 'Speicher: Dieser Browser verrät nicht, ob er die Lieder dauerhaft behält.'
+    : st.persisted ? `Speicher: dauerhaft${used}` : `Speicher: kann vom Browser (Chrome) bei Platzmangel gelöscht werden${used}`;
+  $('storeLine').classList.toggle('warn', st.supported && !st.persisted);
+  $('persistBtn').hidden = !st.supported || st.persisted;
+  const last = backup.get().last;
+  $('backupLine').textContent = (last ? `Letzte Sicherung: ${new Date(last).toLocaleDateString('de-DE')}.` : 'Noch keine Sicherung.')
+    + (st.persisted ? '' : ' Sichere deine Lieder regelmäßig mit „Liederbuch herunterladen“.');
+}
+$('persistBtn').onclick = async () => {
+  const ok = await askPersist(true);
+  $('backupMsg').textContent = ok ? '' : 'Der Browser hat es (noch) nicht erlaubt. Chrome entscheidet das selbst: eher, wenn die Seite oft genutzt wird, ein Lesezeichen hat oder installiert ist.';
+  showStorage();
+};
+$('backupNow').onclick = runExport($('backupNow'), msg => { $('backupMsg').textContent = msg; });
+$('settingsBtn').addEventListener('click', () => { $('backupMsg').textContent = ''; showStorage(); });
+// Dezenter Hinweis über dem Notenblatt: nach 14 Tagen ohne Sicherung, wenn es Lieder gibt
+async function checkBackupHint() {
+  const b = backup.get();
+  let due = null;
+  if (cfg.backupHint !== false && !(b.snooze && Date.parse(b.snooze) > Date.now()) && !(b.last && Date.now() - Date.parse(b.last) < 14 * 864e5)) {
+    const list = await library.all().catch(() => []);
+    due = backupDue({ last: b.last, oldest: list.map(e => e.added).filter(Boolean).sort()[0], songs: list.length, snooze: b.snooze });
+    const n = list.length;
+    if (due) $('backupHintText').textContent = !due.never ? `Letzte Sicherung vor ${due.days} Tagen.`
+      : n === 1 ? 'Dein Lied liegt nur in diesem Browser und wurde noch nie gesichert.' : `Deine ${n} Lieder liegen nur in diesem Browser und wurden noch nie gesichert.`;
+  }
+  if ($('backupHint').hidden === !due) return;
+  $('backupHint').hidden = !due;
+  view.resize();
+}
+$('backupHintDo').onclick = runExport($('backupHintDo'), msg => { $('backupHintText').textContent = msg; });
+$('backupHintLater').onclick = () => { backup.snooze(7); checkBackupHint(); };
+$('backupHintOff').onclick = () => { cfg = settings.set({ backupHint: false }); $('backupHintOn').checked = false; checkBackupHint(); };
+$('backupHintOn').checked = cfg.backupHint !== false;
+$('backupHintOn').onchange = e => { cfg = settings.set({ backupHint: e.target.checked }); checkBackupHint(); };
+// Sicherung erfolgt (hier oder an anderer Stelle, z. B. Google Drive: backupDone() in storage.js)
+addEventListener('musiktool:backup', () => { showStorage(); setTimeout(checkBackupHint, 4000); });
+// Sind schon Lieder da, um dauerhaften Speicher bitten (beim ersten gespeicherten Lied fragt library.put)
+setTimeout(() => { library.count().then(n => { if (n) askPersist(); }).catch(() => {}); checkBackupHint(); }, 2500);
+
+// ---------- Schmale Bildschirme: Kopfzeile und Übungsleiste kompakt ----------
+// „Mehr“ in der Übungsleiste klappt Tempo, Marken und „Sprünge üben“ auf (unter 1100 px, sonst steht alles in einer Zeile)
+function setBarMore(open) {
+  document.querySelector('footer.bar').classList.toggle('more', open);
+  $('barMore').setAttribute('aria-expanded', String(open));
+  $('barMore').classList.toggle('on', open);
+  requestAnimationFrame(() => view.resize());
+}
+$('barMore').onclick = () => { cfg = settings.set({ barMore: !cfg.barMore }); setBarMore(cfg.barMore); };
+setBarMore(!!cfg.barMore);
+$('connectMenu').onclick = connectMidi;
+// Der Status steht schmal nur als Punkt da: Text als Tooltip und im Menü
+new MutationObserver(() => { $('midiState').title = $('midiState').textContent; }).observe($('midiState'), { childList: true, characterData: true, subtree: true });
 
 // Automatisch verbinden wie im FM-1-Projekt: Chrome fragt einmal nach der Erlaubnis und merkt sie sich
 setView(cfg.view);

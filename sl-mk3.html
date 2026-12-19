@@ -861,5 +861,6 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && in
 navigator.permissions?.query({ name: 'midi', sysex: true }).then(p => { if (p.state === 'granted') connect(); }).catch(() => {});
 window.__sl = { S, EL, send, setRgb, keyLed, notify, sendCol };
 </script>
+<script type="module" src="js/offline.js"></script>
 </body>
 </html>
