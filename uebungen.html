@@ -37,7 +37,7 @@ main{max-width:1200px;margin:0 auto;padding:0 16px 40px;display:flex;flex-direct
 .big{font:800 64px/1 "Red Hat Display";letter-spacing:-.01em}
 .stats{display:flex;flex-wrap:wrap;gap:8px 24px;font-size:15px}
 .stats b{font:800 22px "Red Hat Display"}
-#rcv{width:100%;height:170px;display:block;border-radius:8px;background:light-dark(#eef0f8,#0b1433)}
+#rcv,#kcv{width:100%;height:170px;display:block;border-radius:8px;background:light-dark(#eef0f8,#0b1433)}
 .kb{width:100%;max-width:760px;height:auto;display:block}
 .kb .w{fill:#fff;stroke:#26346b}.kb .b{fill:#1b2347}
 .kb .t{fill:#a9c4f7}.kb .b.t{fill:#5d86d6}.kb .p{fill:#f7e463}.kb .b.p{fill:#d8c23a}.kb .ok{fill:#2fae6b}.kb .x{fill:#e8452c}
@@ -53,13 +53,21 @@ main{max-width:1200px;margin:0 auto;padding:0 16px 40px;display:flex;flex-direct
 @keyframes fl{from{background:color-mix(in srgb,var(--ok) 35%,var(--panel))}}
 .flashbad{animation:flb .35s}
 @keyframes flb{from{background:color-mix(in srgb,var(--bad) 30%,var(--panel))}}
+#kcv{height:210px}
+.sounds{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+.snd{border:1px solid var(--line);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px;background:var(--bg)}
+.snd h3{margin:0;font:800 20px "Red Hat Display";display:flex;justify-content:space-between;align-items:baseline}
+.snd h3 small{font:600 13px "Red Hat Text";color:var(--mute)}
+.snd .n{font:800 28px "Red Hat Display"}
+.snd.flash{animation:fl .35s}
+details.learn summary{cursor:pointer;font-weight:700;min-height:32px;display:flex;align-items:center}
 </style>
 </head>
 <body>
 <header>
   <div>
     <h1>Grundlagen üben</h1>
-    <p class="mute">Takt, Akkorde und Fingerübungen, kurz und gezielt.</p>
+    <p class="mute">Takt, Cajón, Akkorde und Fingerübungen, kurz und gezielt.</p>
   </div>
   <div class="row">
     <button id="midiBtn">Keyboard verbinden</button>
@@ -70,9 +78,34 @@ main{max-width:1200px;margin:0 auto;padding:0 16px 40px;display:flex;flex-direct
 <main>
   <div class="tabs" role="tablist" aria-label="Übungsart">
     <button role="tab" data-tab="rhythm" aria-selected="true">🥁 Takt</button>
+    <button role="tab" data-tab="cajon" aria-selected="false">🪘 Cajón</button>
     <button role="tab" data-tab="chords" aria-selected="false">🎹 Akkorde</button>
     <button role="tab" data-tab="finger" aria-selected="false">✋ Finger</button>
   </div>
+
+  <!-- ---------- Cajón ---------- -->
+  <section class="card" id="tab-cajon" aria-label="Cajón üben" hidden>
+    <details class="learn" id="kLearn">
+      <summary>Schläge anlernen (einmal, damit die App Bass, Slap und Tip unterscheidet)</summary>
+      <p class="hint">Mikrofon etwa einen halben Meter vor das Cajón. Auf „Anlernen“ drücken und den Schlag 8-mal spielen, ruhig mit Pausen. Danach zeigt die Karte bei jedem Schlag, was erkannt wurde. Ohne Anlernen unterscheidet die App nur grob Bass und Slap.</p>
+      <div class="sounds" id="kSounds"></div>
+      <div class="row"><span class="hint" id="kLearnState"></span><button id="kReset">Angelerntes löschen</button></div>
+    </details>
+    <div class="row">
+      <label>Groove <select id="kPat"></select></label>
+      <label>Tempo <input id="kBpm" type="number" min="40" max="200" value="70"> BPM</label>
+      <label>Takte <select id="kBars"><option>2</option><option selected>4</option><option>8</option></select></label>
+      <label title="Nach einem Durchgang mit mindestens 90 % richtiger Schläge geht das Tempo um 5 BPM hoch"><input id="kAuto" type="checkbox" checked> Tempo steigern</label>
+      <label><input id="kMic" type="checkbox" checked> Mikrofon</label>
+      <button id="kListen">▶ Anhören</button>
+      <button id="kStart" class="pri">Start</button>
+    </div>
+    <p class="hint">Oben Slap, Mitte Tip, unten Bass. Erst ein Takt Einzählen. Zählt nur, wenn Zeitpunkt <b>und</b> Schlagart stimmen. Ohne Cajón gehen auch die <b>Drum-Pads</b> (untere Reihe Bass, obere Reihe links Slap, rechts Tip) oder die Tastatur (<b>F</b> Bass, <b>J</b> Slap, <b>K</b> Tip).</p>
+    <canvas id="kcv" aria-label="Cajón: Zielschläge und deine Schläge"></canvas>
+    <div class="stats" aria-live="polite"><span>Richtig <b id="kRight">–</b></span><span>Im Takt <b id="kHit">–</b></span><span>Im Mittel <b id="kMean">–</b></span><span>Streuung <b id="kSd">–</b></span><span>Bestes <b id="kBest">–</b></span></div>
+    <p id="kPer" class="mute"></p>
+    <p id="kMsg" class="mute"></p>
+  </section>
 
   <!-- ---------- Takt ---------- -->
   <section class="card" id="tab-rhythm" aria-label="Takt üben">
@@ -137,10 +170,10 @@ main{max-width:1200px;margin:0 auto;padding:0 16px 40px;display:flex;flex-direct
 
 <script type="module">
 import { Midi, PAD_LED } from './js/midi.js';
-import { AudioIn, loadAudioPrefs } from './js/audioin.js';
-import { OnsetDetector, detectPitch, hzToMidi, magnitudes, checkNotes } from './js/dsp.js';
+import { AudioIn, loadAudioPrefs, saveAudioPrefs } from './js/audioin.js';
+import { OnsetDetector, detectPitch, hzToMidi, magnitudes, checkNotes, hitFeatures, classify } from './js/dsp.js';
 import { chordByName, chordNotes, chordSvg } from './js/guitar.js';
-import { RHYTHMS, scheduleTargets, judgeHit, rhythmScore, CHORD_SETS, chord, checkChord, voicing, GUITAR_PAIRS, FINGER_DRILLS, drillNotes, evenness, spider, NOTE } from './js/drills.js';
+import { RHYTHMS, scheduleTargets, judgeHit, rhythmScore, CHORD_SETS, chord, checkChord, voicing, GUITAR_PAIRS, FINGER_DRILLS, drillNotes, evenness, spider, NOTE, SOUNDS, CAJON_GROOVES, hitSound, cajonScore } from './js/drills.js';
 
 const $ = id => document.getElementById(id);
 const KEY = 'musiktool:v1:uebungen';
@@ -154,7 +187,7 @@ let tab = store.tab || 'rhythm';
 function showTab(t) {
   tab = t; store.tab = t; save();
   document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
-  for (const id of ['rhythm', 'chords', 'finger']) $('tab-' + id).hidden = id !== t;
+  for (const id of ['rhythm', 'cajon', 'chords', 'finger']) $('tab-' + id).hidden = id !== t;
   stopAll();
 }
 document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => showTab(b.dataset.tab));
@@ -187,9 +220,15 @@ connectMidi();
 const held = new Set();
 midi.addEventListener('noteon', e => { held.add(e.detail.pitch); onNote(e.detail.pitch, e.detail.time ?? performance.now()); });
 midi.addEventListener('noteoff', e => { held.delete(e.detail.pitch); onNoteOff(e.detail.pitch); });
-midi.addEventListener('pad', e => { if (e.detail.down) onTap(e.detail.row === 'oben' ? 'hoch' : 'tief', e.detail.time ?? performance.now(), e.detail.pad); });
+midi.addEventListener('pad', e => {
+  if (!e.detail.down) return;
+  const t = e.detail.time ?? performance.now();
+  if (tab === 'cajon') return cajonTap(e.detail.row !== 'oben' ? 'bass' : e.detail.pad % 8 < 4 ? 'slap' : 'tip', t, e.detail.pad);
+  onTap(e.detail.row === 'oben' ? 'hoch' : 'tief', t, e.detail.pad);
+});
 addEventListener('keydown', e => {
   if (e.repeat || /INPUT|SELECT/.test(document.activeElement?.tagName)) return;
+  if (tab === 'cajon') { const k = { KeyF: 'bass', KeyJ: 'slap', KeyK: 'tip' }[e.code]; if (k && run?.kind === 'cajon') { e.preventDefault(); cajonTap(k, e.timeStamp); } return; }
   const v = { KeyF: 'tief', KeyJ: 'hoch', Space: null }[e.code];
   if (v !== undefined && tab === 'rhythm' && run) { e.preventDefault(); onTap(v, e.timeStamp); }
 });
@@ -242,7 +281,8 @@ function stopAll() {
   run = null;
   lightKeys([]);
   micHandler = null;
-  for (const b of ['rStart', 'cStart', 'fStart']) $(b).textContent = 'Start';
+  for (const b of ['rStart', 'kStart', 'cStart', 'fStart']) $(b).textContent = 'Start';
+  if (training) { training = null; drawSounds(); }
 }
 
 // =============== Takt ===============
@@ -298,43 +338,188 @@ function finishRhythm() {
   lastRhythm = r; drawRhythm();
 }
 let lastRhythm = null;
-// Lauflicht: Takte nebeneinander, Ziele als Kreise, deine Schläge als Punkte (grün genau, gelb gut, orange knapp, rot daneben)
-const rcv = $('rcv'), rctx = rcv.getContext('2d');
-function drawRhythm() {
-  const dpr = devicePixelRatio || 1, w = rcv.clientWidth, h = rcv.clientHeight;
-  if (rcv.width !== Math.round(w * dpr)) { rcv.width = Math.round(w * dpr); rcv.height = Math.round(h * dpr); }
-  rctx.setTransform(dpr, 0, 0, dpr, 0, 0); rctx.clearRect(0, 0, w, h);
-  const r = run?.kind === 'rhythm' ? run : lastRhythm;
-  const pat = r?.pat || RHYTHMS.find(x => x.id === $('rPat').value), bars = r?.bars || +$('rBars').value;
-  const beats = pat.beats * Math.min(bars, 4), pad = 20, bw = (w - 2 * pad) / beats;
-  const css = getComputedStyle(document.body), ink = css.getPropertyValue('--mute');
-  const multi = pat.hits.some(x => x.voice === 'hoch') && pat.hits.some(x => x.voice === 'tief');
-  const yOf = v => !multi ? h / 2 : v === 'hoch' ? h * 0.32 : h * 0.68;
-  // Welche 4 Takte zeigen: der laufende Abschnitt
+// Lauflicht: Takte nebeneinander, Ziele als Kreise, deine Schläge als Punkte (grün genau, gelb gut, orange knapp, rot daneben).
+// lanes: Stimmen von oben nach unten mit Beschriftung; eine Zeile, wenn das Muster nur eine Stimme hat.
+const GRADE_COL = { genau: '#2fae6b', gut: '#e0a400', knapp: '#e8822c' };
+function drawLanes(cv, r, pat, bars, lanes) {
+  const c2 = cv.getContext('2d'), dpr = devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (!w) return;
+  if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  c2.setTransform(dpr, 0, 0, dpr, 0, 0); c2.clearRect(0, 0, w, h);
+  const used = lanes.filter(l => pat.hits.some(x => x.voice === l.id));
+  const rows = used.length > 1 ? used : [{ id: null, name: '' }];
+  const beats = pat.beats * Math.min(bars, 4), pad = rows.length > 1 ? 44 : 20, bw = (w - pad - 20) / beats;
+  const ink = getComputedStyle(document.body).getPropertyValue('--mute');
+  const yOf = v => { const i = rows.length > 1 ? Math.max(0, rows.findIndex(l => l.id === v)) : 0; return h * (i + 0.5) / rows.length; };
   const now = performance.now();
   const curBeat = r ? (now - r.startMs) / r.beatMs : -1;
-  const page = run === r ? Math.max(0, Math.floor(Math.max(0, curBeat) / beats)) : 0; // nach dem Durchgang: die ersten Takte mit Ergebnis
-  for (let i = 0; i <= beats; i++) { rctx.fillStyle = i % pat.beats === 0 ? ink : 'rgba(128,140,190,.35)'; rctx.fillRect(pad + i * bw, 10, i % pat.beats === 0 ? 2 : 1, h - 20); }
-  rctx.font = '12px Red Hat Text'; rctx.fillStyle = ink;
-  if (multi) { rctx.fillText('hoch', 2, h * 0.32 - 14); rctx.fillText('tief', 2, h * 0.68 - 14); }
+  const page = run === r ? Math.max(0, Math.floor(Math.max(0, curBeat) / beats)) : 0;
+  for (let i = 0; i <= beats; i++) { c2.fillStyle = i % pat.beats === 0 ? ink : 'rgba(128,140,190,.35)'; c2.fillRect(pad + i * bw, 10, i % pat.beats === 0 ? 2 : 1, h - 20); }
+  c2.font = '600 12px Red Hat Text'; c2.fillStyle = ink; c2.textBaseline = 'middle';
+  c2.fillStyle = getComputedStyle(document.body).getPropertyValue('--ink');
+  if (rows.length > 1) for (const l of rows) c2.fillText(l.name, 4, yOf(l.id));
+  c2.fillStyle = ink;
   for (let b = 0; b < Math.min(bars, 4); b++) for (const x of pat.hits) {
     const tg = r?.targets.find(t => t.bar === b + page * 4 && t.t === x.t && t.voice === x.voice);
     const cx = pad + (b * pat.beats + x.t) * bw, cy = yOf(x.voice);
-    rctx.beginPath(); rctx.arc(cx, cy, 11, 0, 7); rctx.lineWidth = 2;
-    rctx.strokeStyle = tg?.done ? (Math.abs(tg.dev) <= 40 ? '#2fae6b' : Math.abs(tg.dev) <= 90 ? '#e0a400' : '#e8822c') : '#4fc1c6';
-    rctx.stroke();
+    c2.beginPath(); c2.arc(cx, cy, 11, 0, 7); c2.lineWidth = 2;
+    const wrong = tg?.done && tg.sound && tg.sound !== tg.voice;
+    c2.strokeStyle = !tg?.done ? '#4fc1c6' : wrong ? '#e8452c' : Math.abs(tg.dev) <= 40 ? '#2fae6b' : Math.abs(tg.dev) <= 90 ? '#e0a400' : '#e8822c';
+    c2.setLineDash(wrong ? [4, 3] : []); c2.stroke(); c2.setLineDash([]);
+    if (lanes === CAJON_LANES) { c2.fillStyle = ink; c2.textAlign = 'center'; c2.fillText(SOUNDS.find(s => s.id === x.voice).key, cx, cy + 1); c2.textAlign = 'left'; }
   }
   if (r) {
     for (const t of r.taps) {
       const beat = (t.ms - r.startMs) / r.beatMs - page * beats;
       if (beat < -0.5 || beat > beats) continue;
-      rctx.fillStyle = !t.j ? '#e8452c' : t.j.grade === 'genau' ? '#2fae6b' : t.j.grade === 'gut' ? '#e0a400' : '#e8822c';
-      rctx.beginPath(); rctx.arc(pad + beat * bw, yOf(t.voice || (t.j?.target.voice) || 'tief'), 5, 0, 7); rctx.fill();
+      const v = t.sound || t.voice || t.j?.target.voice;
+      c2.fillStyle = !t.j ? '#e8452c' : GRADE_COL[t.j.grade];
+      c2.beginPath(); c2.arc(pad + beat * bw, yOf(v), 5, 0, 7); c2.fill();
     }
-    if (run === r && curBeat > -pat.beats) { const x = pad + (curBeat - page * beats) * bw; rctx.fillStyle = '#4fc1c6'; rctx.fillRect(x, 4, 2, h - 8); }
+    if (run === r && curBeat > -pat.beats) { const x = pad + (curBeat - page * beats) * bw; c2.fillStyle = '#4fc1c6'; c2.fillRect(x, 4, 2, h - 8); }
   }
 }
-(function loop() { if (tab === 'rhythm') drawRhythm(); requestAnimationFrame(loop); })();
+const RHYTHM_LANES = [{ id: 'hoch', name: 'hoch' }, { id: 'tief', name: 'tief' }];
+const CAJON_LANES = SOUNDS.map(x => ({ id: x.id, name: x.name })).sort((a, b) => ['slap', 'tip', 'bass'].indexOf(a.id) - ['slap', 'tip', 'bass'].indexOf(b.id));
+function drawRhythm() {
+  const r = run?.kind === 'rhythm' ? run : lastRhythm;
+  drawLanes($('rcv'), r, r?.pat || RHYTHMS.find(x => x.id === $('rPat').value), r?.bars || +$('rBars').value, RHYTHM_LANES);
+}
+function drawCajon() {
+  const r = run?.kind === 'cajon' ? run : lastCajon;
+  drawLanes($('kcv'), r, r?.pat || CAJON_GROOVES.find(x => x.id === $('kPat').value), r?.bars || +$('kBars').value, CAJON_LANES);
+}
+(function loop() { if (tab === 'rhythm') drawRhythm(); else if (tab === 'cajon') drawCajon(); requestAnimationFrame(loop); })();
+
+// =============== Cajón ===============
+let examples = aprefs.hitExamples || {};
+let training = null; // {id, left}
+let lastCajon = null;
+const kCounts = {};
+function drawSounds() {
+  $('kSounds').innerHTML = SOUNDS.map(x => `<div class="snd" data-s="${x.id}"><h3>${x.name} <small>${(examples[x.id] || []).length} Beispiele</small></h3>
+    <p class="hint">${x.how}</p>
+    <div class="row"><button data-train="${x.id}" aria-pressed="${training?.id === x.id}">${training?.id === x.id ? `noch ${training.left}× schlagen …` : 'Anlernen'}</button><span class="n" id="kc-${x.id}">${kCounts[x.id] || 0}</span><span class="hint">erkannt</span></div></div>`).join('');
+  const n = SOUNDS.filter(x => (examples[x.id] || []).length >= 3).length;
+  $('kLearnState').textContent = n >= 2 ? `Angelernt: ${n} von 3 Schlagarten.` : 'Noch nicht angelernt: nur grobe Unterscheidung Bass/Slap.';
+}
+drawSounds();
+if (SOUNDS.filter(x => (examples[x.id] || []).length >= 3).length < 2) $('kLearn').open = true;
+$('kSounds').onclick = async e => {
+  const b = e.target.closest('[data-train]'); if (!b) return;
+  if (run) stopAll();
+  training = training?.id === b.dataset.train ? null : { id: b.dataset.train, left: 8 };
+  if (training) {
+    examples[training.id] = [];
+    try { await micOn(onCajonOnset); } catch (err) { training = null; $('kMsg').textContent = 'Mikrofon: ' + err.message; }
+  }
+  drawSounds();
+};
+$('kReset').onclick = () => { examples = {}; saveAudioPrefs({ hitExamples: examples }); for (const k in kCounts) delete kCounts[k]; drawSounds(); };
+
+$('kPat').innerHTML = CAJON_GROOVES.map(r => `<option value="${r.id}">${'●'.repeat(r.level)} ${r.name}</option>`).join('');
+$('kPat').value = store.kPat || CAJON_GROOVES[0].id;
+$('kBpm').value = store.kBpm?.[$('kPat').value] || 70;
+$('kPat').onchange = () => { store.kPat = $('kPat').value; $('kBpm').value = store.kBpm?.[store.kPat] || 70; save(); showBestK(); lastCajon = null; };
+function showBestK() { const b = best['k:' + $('kPat').value]; $('kBest').textContent = b ? `${b.pct} % bei ${b.bpm}` : '–'; }
+showBestK();
+
+// Klänge zum Anhören (einfach synthetisiert)
+let noiseBuf = null;
+function noise(c) { if (!noiseBuf) { noiseBuf = c.createBuffer(1, c.sampleRate * 0.3, c.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; } const n = c.createBufferSource(); n.buffer = noiseBuf; return n; }
+function cajonSound(kind, t) {
+  const c = ctx(), out = c.createGain(); out.connect(c.destination);
+  if (kind === 'bass') {
+    const o = c.createOscillator(); o.frequency.setValueAtTime(95, t); o.frequency.exponentialRampToValueAtTime(55, t + 0.18);
+    const g = c.createGain(); g.gain.setValueAtTime(0.9, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+    o.connect(g).connect(out); o.start(t); o.stop(t + 0.32);
+  }
+  const n = noise(c), f = c.createBiquadFilter(), g = c.createGain();
+  f.type = kind === 'bass' ? 'lowpass' : 'bandpass'; f.frequency.value = kind === 'bass' ? 400 : kind === 'slap' ? 2600 : 4500; f.Q.value = kind === 'bass' ? 0.7 : 0.9;
+  const peak = kind === 'bass' ? 0.25 : kind === 'slap' ? 0.9 : 0.25, len = kind === 'slap' ? 0.14 : kind === 'tip' ? 0.05 : 0.1;
+  g.gain.setValueAtTime(peak, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
+  n.connect(f).connect(g).connect(out); n.start(t); n.stop(t + len + 0.02);
+}
+$('kListen').onclick = async () => {
+  stopAll();
+  const pat = CAJON_GROOVES.find(r => r.id === $('kPat').value), bpm = +$('kBpm').value || 70, beat = 60 / bpm;
+  const c = ctx(); await c.resume();
+  const t0 = c.currentTime + 0.15;
+  for (let b = 0; b < 2; b++) {
+    for (let i = 0; i < pat.beats; i++) click(t0 + (b * pat.beats + i) * beat, i === 0);
+    for (const x of pat.hits) cajonSound(x.voice, t0 + (b * pat.beats + x.t) * beat);
+  }
+  $('kMsg').textContent = `So klingt „${pat.name}“ bei ${bpm} BPM (zwei Takte).`;
+};
+
+$('kStart').onclick = async () => {
+  if (run?.kind === 'cajon') return stopAll();
+  stopAll();
+  const pat = CAJON_GROOVES.find(r => r.id === $('kPat').value), bpm = +$('kBpm').value || 70, bars = +$('kBars').value;
+  const c = ctx(); await c.resume();
+  const beat = 60 / bpm, t0 = c.currentTime + 0.3, count = pat.beats;
+  for (let i = 0; i < count + bars * pat.beats; i++) click(t0 + i * beat, i % pat.beats === 0);
+  const startMs = ctxToPerf(t0 + count * beat);
+  run = { kind: 'cajon', pat, bpm, bars, targets: scheduleTargets(pat, bpm, startMs, bars), taps: [], startMs, beatMs: beat * 1000 };
+  $('kStart').textContent = 'Stopp'; $('kMsg').textContent = 'Einzählen …';
+  if ($('kMic').checked) { try { await micOn(onCajonOnset); } catch (e) { $('kMsg').textContent = 'Mikrofon: ' + e.message; } }
+  const me = run, endMs = startMs + bars * pat.beats * beat * 1000 + 400;
+  setTimeout(() => { if (run === me) $('kMsg').textContent = 'Los!'; }, startMs - performance.now());
+  setTimeout(() => { if (run === me) finishCajon(); }, endMs - performance.now() + 100);
+};
+// Schlag mit bekannter Art (Pads, Tasten) oder Art noch unbekannt (Mikrofon, sound kommt nach 60 ms)
+function cajonTap(sound, time, pad) {
+  if (run?.kind !== 'cajon') return null;
+  const j = judgeHit(run.targets, time, null);
+  if (j) { j.target.done = true; j.target.dev = j.ms; }
+  const tap = { ms: time, j, sound: null };
+  run.taps.push(tap);
+  if (sound) setSound(tap, sound, pad);
+  return tap;
+}
+function setSound(tap, sound, pad) {
+  tap.sound = sound;
+  if (tap.j) tap.j.target.sound = sound;
+  const ok = tap.j && sound === tap.j.target.voice;
+  padLed(pad, !tap.j || !ok ? [127, 10, 10] : tap.j.grade === 'genau' ? [10, 127, 30] : tap.j.grade === 'gut' ? [100, 110, 0] : [127, 60, 0]);
+}
+function onCajonOnset(o) {
+  const tap = run?.kind === 'cajon' ? cajonTap(null, micToPerf(o.frame)) : null;
+  const n = Math.round(0.04 * audio.sampleRate);
+  setTimeout(() => {
+    const f = hitFeatures(audio.read(n, o.frame), audio.sampleRate);
+    if (training) {
+      (examples[training.id] ||= []).push(f);
+      if (--training.left <= 0) { training = null; saveAudioPrefs({ hitExamples: examples }); }
+      drawSounds();
+      return;
+    }
+    const sound = hitSound(f, examples, classify);
+    if (!sound) return;
+    kCounts[sound] = (kCounts[sound] || 0) + 1;
+    const el = $('kSounds').querySelector(`[data-s="${sound}"]`);
+    if (el) { $('kc-' + sound).textContent = kCounts[sound]; el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+    if (tap) setSound(tap, sound);
+  }, 60);
+}
+function finishCajon() {
+  const r = run; stopAll();
+  const s = cajonScore(r.targets), extra = r.taps.filter(t => !t.j).length;
+  $('kRight').textContent = `${s.right}/${s.total}`; $('kHit').textContent = `${s.hit}/${s.total}`;
+  $('kMean').textContent = s.hit ? (s.mean > 5 ? `${s.mean} ms zu spät` : s.mean < -5 ? `${-s.mean} ms zu früh` : 'auf dem Punkt') : '–';
+  $('kSd').textContent = s.hit ? `±${s.sd} ms` : '–';
+  $('kPer').textContent = SOUNDS.filter(x => s.per[x.id]).map(x => `${x.name} ${s.per[x.id].right}/${s.per[x.id].total}`).join(' · ');
+  const key = 'k:' + r.pat.id, b = best[key];
+  if (!b || s.rightPct > b.pct || (s.rightPct === b.pct && r.bpm > b.bpm)) { best[key] = { pct: s.rightPct, bpm: r.bpm }; save(); }
+  showBestK();
+  let msg = `${s.rightPct} % richtig` + (extra ? `, ${extra} Schläge zu viel` : '') + '.';
+  const wrongSound = s.hit - s.right;
+  if (s.rightPct >= 90 && $('kAuto').checked) { const nb = r.bpm + 5; $('kBpm').value = nb; (store.kBpm ||= {})[r.pat.id] = nb; save(); msg += ` Stark! Nächstes Mal ${nb} BPM.`; }
+  else if (wrongSound > s.total / 4) msg += ` ${wrongSound} Schläge im Takt, aber mit falscher Schlagart. Tipp: Schläge neu anlernen oder langsamer üben.`;
+  else if (s.pct < 60) msg += ' Tipp: langsamer starten und laut mitzählen.';
+  $('kMsg').textContent = msg;
+  lastCajon = r;
+}
 
 // =============== Akkorde ===============
 let cInst = 'keyboard';
@@ -547,6 +732,7 @@ function fingerHit(pitch, time) {
 // MIDI-Töne an die laufende Übung
 function onNote(pitch, time) {
   if (run?.kind === 'rhythm') return onTap(pitch < 60 ? 'tief' : 'hoch', time);
+  if (run?.kind === 'cajon') return cajonTap(pitch < 55 ? 'bass' : pitch < 67 ? 'slap' : 'tip', time);
   if (run?.kind === 'chords') return chordNoteChange();
   if (run?.kind === 'finger' && fInst === 'keyboard') return fingerHit(pitch, time);
   if (tab === 'chords' && cInst === 'keyboard') drawKb($('cKb'), 48, 83, Object.fromEntries([...held].map(p => [p, { cls: 'p', label: NOTE[p % 12] }])));
@@ -556,7 +742,7 @@ function onNoteOff() {
   if (run?.kind === 'chords' && cInst === 'keyboard') { showChordKeys(run); run.wrongShown = held.size >= run.cur.pcs.length; }
   else if (tab === 'finger') prepFinger(run?.kind === 'finger' ? run : undefined);
 }
-window.__test = { onNote: (p, t = performance.now()) => { held.add(p); onNote(p, t); }, off: p => { held.delete(p); onNoteOff(p); }, tap: (v, t) => onTap(v, t ?? performance.now()), state: () => run };
+window.__test = { onNote: (p, t = performance.now()) => { held.add(p); onNote(p, t); }, off: p => { held.delete(p); onNoteOff(p); }, tap: (v, t) => onTap(v, t ?? performance.now()), ktap: (v, t) => cajonTap(v, t ?? performance.now()), state: () => run, examples: () => examples };
 showTab(tab);
 </script>
 <script type="module" src="js/offline.js?v=015f9ec"></script>
