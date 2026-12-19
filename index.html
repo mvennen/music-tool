@@ -143,8 +143,37 @@
   <p id="backupLine" class="mute"></p>
   <div class="row"><button id="persistBtn" hidden title="Bittet den Browser, die Lieder nicht von selbst zu löschen">Dauerhaft speichern</button><button id="backupNow" title="Alle Lieder, Bücher, Marken und Erfolge in einer ZIP-Datei">Liederbuch herunterladen</button> <span class="mute" id="backupMsg"></span></div>
   <label><input type="checkbox" id="backupHintOn"> An die Sicherung erinnern (nach 14 Tagen ohne)</label>
+  <!-- drive:start -->
+  <section id="driveBox">
+    <h3>Google Drive</h3>
+    <p class="mute">Sichert Lieder, Bücher, Marken und Erfolge in deinem Google Drive (Ordner „Musik Tool“). So bekommt auch das iPad dieselben Lieder. Die App sieht nur Dateien, die sie selbst angelegt hat oder die du für sie auswählst.</p>
+    <p id="driveState"></p>
+    <div class="row"><button id="driveConnect">Mit Google verbinden</button><button id="driveBackup" title="Liederbuch packen und als musik-tool-sicherung.zip in Drive ablegen, dazu eine Tageskopie (die letzten 5 bleiben)">Jetzt sichern</button><button id="driveRestore" title="Sicherungen und Eingang in Drive zeigen; Wiederherstellen führt mit dem Vorhandenen zusammen, nichts wird gelöscht">Wiederherstellen …</button><button id="driveOpen" title="Eine Datei aus deinem Drive wählen (.mxl, .mxlbook, .musicxml, .zip) und einlesen">Aus Drive öffnen …</button></div>
+    <label class="check"><input type="checkbox" id="driveAuto"> Automatisch sichern (nach Änderungen, höchstens alle 10 Minuten, solange verbunden)</label>
+    <p id="driveNote" class="mute" role="status"></p>
+    <details id="driveSetup"><summary>Zugangsdaten</summary>
+      <label>Client-ID <input id="driveClientId" autocomplete="off" spellcheck="false" placeholder="123456789012-….apps.googleusercontent.com"></label>
+      <label>API-Schlüssel (für „Aus Drive öffnen“) <input id="driveApiKey" autocomplete="off" spellcheck="false" placeholder="AIza…"></label>
+      <label>Projektnummer (App-ID) <input id="driveAppId" autocomplete="off" inputmode="numeric"></label>
+      <p class="mute">Einmal einrichten: <a href="https://github.com/mvennen/music-tool#google-drive-einrichten" target="_blank" rel="noopener">Anleitung im README, „Google Drive einrichten“</a>. Die Werte bleiben in diesem Browser; auf dem iPad trägst du dieselben ein.</p>
+    </details>
+  </section>
+  <!-- drive:end -->
   <div class="row"><button id="clearProgress">Alle Erfolge löschen</button><button data-close class="pri">Fertig</button></div>
 </dialog>
+<!-- drive:start -->
+<dialog id="driveDlg" aria-labelledby="driveH">
+  <h2 id="driveH">Google Drive</h2>
+  <p id="driveDlgMsg" class="mute" role="status"></p>
+  <h3>Sicherungen</h3>
+  <p class="mute">Wiederherstellen führt die Sicherung mit dem Vorhandenen zusammen. Nichts wird gelöscht.</p>
+  <ul id="driveBackups" class="list"></ul>
+  <h3>Eingang</h3>
+  <p class="mute">Dateien im Ordner „Musik Tool/Eingang“ (.mxl, .mxlbook, .musicxml, .zip). Was ein anderes Programm oder du selbst dort abgelegt hast, sieht die App erst, nachdem du es einmal freigegeben hast.</p>
+  <ul id="driveInbox" class="list"></ul>
+  <div class="row"><button id="driveInboxPick" title="Öffnet die Dateiauswahl von Google im Ordner Eingang">Dateien im Eingang freigeben …</button><button id="drivePick" title="Eine beliebige Datei aus deinem Drive wählen und einlesen">Andere Datei aus Drive …</button><button id="driveReload">Neu laden</button><button data-close class="pri">Fertig</button></div>
+</dialog>
+<!-- drive:end -->
 <dialog id="songsDlg" class="lib" aria-labelledby="libH">
   <header class="libhead">
     <button id="libBack" class="icon back" aria-label="Zurück">‹</button>
@@ -170,7 +199,7 @@
   </div>
   <footer class="libfoot row">
     <label class="btn">Lied öffnen …<input id="file2" type="file" accept=".mxl,.mxlbook,.json,.musicxml,.xml,.zip" hidden></label>
-    <button id="libExport" title="Alle Lieder als Liedpakete (.mxl) mit Versionen, dazu Marken, Bücher mit Covern und Erfolge, in einer ZIP-Datei">Liederbuch herunterladen</button><label class="btn" title="Eine heruntergeladene Liederbuch-Datei oder ein Buchpaket einlesen; vorhandene Lieder bleiben erhalten">Liederbuch oder Buch einlesen<input id="libImport" type="file" accept=".zip,.mxlbook,.gz,.json,.mxl,application/zip,application/gzip,application/json" hidden></label><span id="libMsg" class="mute"></span>
+    <button id="libExport" title="Alle Lieder als Liedpakete (.mxl) mit Versionen, dazu Marken, Bücher mit Covern und Erfolge, in einer ZIP-Datei">Liederbuch herunterladen</button><button id="libDrive" hidden title="Das ganze Liederbuch in deinem Google Drive sichern (Ordner „Musik Tool“)">In Drive sichern</button><button id="libDriveOpen" hidden title="Sicherungen und Eingang in Google Drive: wiederherstellen oder Dateien einlesen">Aus Drive …</button><label class="btn" title="Eine heruntergeladene Liederbuch-Datei oder ein Buchpaket einlesen; vorhandene Lieder bleiben erhalten">Liederbuch oder Buch einlesen<input id="libImport" type="file" accept=".zip,.mxlbook,.gz,.json,.mxl,application/zip,application/gzip,application/json" hidden></label><span id="libMsg" class="mute"></span>
   </footer>
 </dialog>
 <dialog id="bookDlg">
