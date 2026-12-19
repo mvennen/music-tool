@@ -117,6 +117,7 @@ export const library = {
     let v = same;
     if (!v) { v = { id: versions.reduce((m, x) => Math.max(m, x.id), 0) + 1, pkg, added: now }; versions.push(v); }
     await tx(d, 'readwrite', st => st.put({ ...old, title: pkg.title, pkg: v.pkg, versions, active: v.id, added: old?.added || now, opened: now }));
+    askPersist();
     return { version: v.id, isNew: !same, count: versions.length, title: pkg.title };
   },
   // Heutiger Titel eines Lieds: gibt es den Titel nicht (mehr), aber ein Lied, das früher so hieß, dann dessen Titel
@@ -180,6 +181,7 @@ export const library = {
     if (e) await tx(d, 'readwrite', st => st.put({ ...e, opened: new Date().toISOString() }));
   },
   async remove(title) { await tx(await db(), 'readwrite', st => st.delete(title)); },
+  async count() { return (await tx(await db(), 'readonly', st => st.count())) || 0; },
 };
 
 async function moveSongs(d, from, to) {
@@ -297,4 +299,35 @@ export function renameSongKeys(alt, neu) {
   write('songPrefs', renameKey(read('songPrefs', {}), alt, neu));
   if (read('settings', {}).lastSong === alt) settings.set({ lastSong: neu });
   write('aliases', addAlias(read('aliases', {}), alt, neu));
+}
+
+// ---------- Dauerhafter Speicher und Sicherung ----------
+// Ohne „persist“ darf der Browser IndexedDB bei Platzmangel löschen. Chrome fragt nicht nach, sondern entscheidet
+// selbst (oft genutzte Seite, Lesezeichen, installiert); Firefox fragt den Nutzer.
+export async function storageInfo() {
+  const st = typeof navigator !== 'undefined' ? navigator.storage : null;
+  if (!st?.persisted) return { supported: false, persisted: false, usage: null, quota: null };
+  const [persisted, est] = await Promise.all([st.persisted().catch(() => false), st.estimate?.().catch(() => ({})) ?? {}]);
+  return { supported: true, persisted, usage: est?.usage ?? null, quota: est?.quota ?? null };
+}
+let persistAsked = null;
+// Dauerhaften Speicher anfragen (einmal je Sitzung; again: noch einmal, z. B. per Knopf). Ergebnis: true = dauerhaft
+export function askPersist(again = false) {
+  const st = typeof navigator !== 'undefined' ? navigator.storage : null;
+  if (!st?.persist) return Promise.resolve(false);
+  if (!persistAsked || again) persistAsked = st.persisted().then(p => p || st.persist()).catch(() => false);
+  return persistAsked;
+}
+// Sicherung: {last: Datum der letzten Sicherung, snooze: „später erinnern“ bis}
+export const backup = {
+  get() { return read('backup', {}); },
+  snooze(days = 7) { write('backup', { ...this.get(), snooze: new Date(Date.now() + days * 864e5).toISOString() }); },
+};
+// „Sicherung erfolgt“: nach „Liederbuch herunterladen“ aufrufen, ebenso nach einer Sicherung an anderer Stelle
+// (z. B. Google Drive). Die Seite erfährt es über das Ereignis „musiktool:backup“ am window.
+export function backupDone(when = new Date()) {
+  const last = new Date(when).toISOString();
+  write('backup', { last });
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('musiktool:backup', { detail: { last } }));
+  return last;
 }

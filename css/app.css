@@ -271,7 +271,7 @@ ul.stale{list-style:none;padding:0;margin:8px 0;max-height:40vh;overflow:auto}ul
 #songList .fv.on{background:var(--sel);font-weight:600;cursor:default}
 #songList .fv .fn{flex:1;min-width:0}
 
-/* ---------- Angaben zum Lied ---------- */
+/* ---------- Angaben zum Lied, Speicher und Sicherung ---------- */
 dialog.form label{display:block;margin:8px 0}
 dialog.form input,dialog.form textarea,dialog.form select{width:100%;font:16px "Red Hat Text",system-ui,sans-serif;min-height:44px;padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);box-sizing:border-box}
 dialog.form label .row{margin-top:0;flex-wrap:nowrap}
@@ -283,3 +283,7 @@ dialog.form a.btn[aria-disabled=true]{opacity:.45;pointer-events:none}
 dialog.form .warn:empty{display:none}
 dialog{max-height:94vh;overflow:auto}
 dialog.lib{overflow:hidden}
+dialog h3{font:700 17px "Red Hat Display",sans-serif;margin:18px 0 4px}
+#storeLine.warn{font-size:inherit}
+.hint{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between;padding:6px 12px;background:var(--sel);border-bottom:1px solid var(--line);font-size:14px}
+.hint .row{gap:6px}

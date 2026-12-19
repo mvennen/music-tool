@@ -53,6 +53,7 @@
 
 <main id="main">
   <div id="stage">
+    <div id="backupHint" class="hint" role="status" hidden><span id="backupHintText"></span><span class="row"><button id="backupHintDo" class="small pri">Jetzt sichern</button><button id="backupHintLater" class="small" title="In einer Woche wieder erinnern">Später</button><button id="backupHintOff" class="small" title="Lässt sich in den Einstellungen wieder einschalten">Nicht mehr erinnern</button></span></div>
     <div id="sheet" aria-label="Notenblatt"><p id="sheetMsg" class="mute"></p></div>
     <canvas id="roll" aria-label="Notenbahn und Klaviatur"></canvas>
     <div id="guitar" aria-label="Griffbrett"></div>
@@ -128,6 +129,11 @@
   <div class="row"><button id="footLearn">Footswitch erkennen</button> <span class="mute" id="footInfo"></span></div>
   <p class="mute">„Haltepedal“: Der Spieler reagiert nicht auf das Pedal, es hält nur den Klang (in GarageBand und beim Ton über MIDI). Für die Footswitch-Buchse einmal „Footswitch erkennen“ drücken und das Pedal treten.</p>
   <div class="row"><button id="slResync" title="Hilft, wenn nach dem Standby alle Tasten blau leuchten">Keyboard neu einrichten</button> <button id="diagCopy">Diagnose kopieren</button> <span class="mute" id="diagInfo"></span></div>
+  <h3>Speicher und Sicherung</h3>
+  <p id="storeLine">Speicher: wird geprüft …</p>
+  <p id="backupLine" class="mute"></p>
+  <div class="row"><button id="persistBtn" hidden title="Bittet den Browser, die Lieder nicht von selbst zu löschen">Dauerhaft speichern</button><button id="backupNow" title="Alle Lieder, Bücher, Marken und Erfolge in einer ZIP-Datei">Liederbuch herunterladen</button> <span class="mute" id="backupMsg"></span></div>
+  <label><input type="checkbox" id="backupHintOn"> An die Sicherung erinnern (nach 14 Tagen ohne)</label>
   <div class="row"><button id="clearProgress">Alle Erfolge löschen</button><button data-close class="pri">Fertig</button></div>
 </dialog>
 <dialog id="songsDlg" class="lib" aria-labelledby="libH">

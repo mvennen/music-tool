@@ -1,6 +1,7 @@
 import { Midi, COLORS, HAND_LED, LEVELS, ledColor, PAD_LED, PADS_UP_LED, PADS_DOWN_LED } from './midi.js';
 import { settings, progress, library, accuracy, songPrefs, bookShelf, exportAll, importAll } from './storage.js';
-import { cleanInfo, songSubtitle, translateUrl } from './songinfo.js';
+import { storageInfo, askPersist, backup, backupDone } from './storage.js';
+import { cleanInfo, songSubtitle, translateUrl, backupDue, fmtBytes } from './songinfo.js';
 import { measureOf, songLength, velocityAt } from './song.js';
 import { Player } from './player.js';
 import { RollView } from './view.js';
@@ -1283,6 +1284,7 @@ async function exportLiederbuch(say) {
   const data = { ...all, version: 2, songs };
   const blob = await writeZip([{ name: 'liederbuch.json', data: JSON.stringify(data) }, ...entries]);
   download(blob, `liederbuch-${new Date().toISOString().slice(0, 10)}.zip`);
+  backupDone();
   say(`Heruntergeladen (${Math.round(blob.size / 1024)} KB, ${total} Liedpakete).`);
 }
 const runExport = (btn, say) => async () => {
@@ -1393,6 +1395,51 @@ $('clearProgress').onclick = () => {
 };
 $('settingsBtn').onclick = () => { $('clearProgress').textContent = 'Alle Erfolge löschen'; delete $('clearProgress').dataset.armed; $('settingsDlg').showModal(); };
 document.querySelectorAll('dialog [data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
+
+// ---------- Dauerhafter Speicher und Sicherung ----------
+// Zeigt in den Einstellungen, ob der Browser die Lieder dauerhaft behält, wie viel belegt ist und wann zuletzt gesichert wurde
+async function showStorage() {
+  const st = await storageInfo();
+  const used = st.usage != null ? ` · ${fmtBytes(st.usage)} belegt${st.quota ? ' von ' + fmtBytes(st.quota) : ''}` : '';
+  $('storeLine').textContent = !st.supported ? 'Speicher: Dieser Browser verrät nicht, ob er die Lieder dauerhaft behält.'
+    : st.persisted ? `Speicher: dauerhaft${used}` : `Speicher: kann vom Browser (Chrome) bei Platzmangel gelöscht werden${used}`;
+  $('storeLine').classList.toggle('warn', st.supported && !st.persisted);
+  $('persistBtn').hidden = !st.supported || st.persisted;
+  const last = backup.get().last;
+  $('backupLine').textContent = (last ? `Letzte Sicherung: ${new Date(last).toLocaleDateString('de-DE')}.` : 'Noch keine Sicherung.')
+    + (st.persisted ? '' : ' Sichere deine Lieder regelmäßig mit „Liederbuch herunterladen“.');
+}
+$('persistBtn').onclick = async () => {
+  const ok = await askPersist(true);
+  $('backupMsg').textContent = ok ? '' : 'Der Browser hat es (noch) nicht erlaubt. Chrome entscheidet das selbst: eher, wenn die Seite oft genutzt wird, ein Lesezeichen hat oder installiert ist.';
+  showStorage();
+};
+$('backupNow').onclick = runExport($('backupNow'), msg => { $('backupMsg').textContent = msg; });
+$('settingsBtn').addEventListener('click', () => { $('backupMsg').textContent = ''; showStorage(); });
+// Dezenter Hinweis über dem Notenblatt: nach 14 Tagen ohne Sicherung, wenn es Lieder gibt
+async function checkBackupHint() {
+  const b = backup.get();
+  let due = null;
+  if (cfg.backupHint !== false && !(b.snooze && Date.parse(b.snooze) > Date.now()) && !(b.last && Date.now() - Date.parse(b.last) < 14 * 864e5)) {
+    const list = await library.all().catch(() => []);
+    due = backupDue({ last: b.last, oldest: list.map(e => e.added).filter(Boolean).sort()[0], songs: list.length, snooze: b.snooze });
+    const n = list.length;
+    if (due) $('backupHintText').textContent = !due.never ? `Letzte Sicherung vor ${due.days} Tagen.`
+      : n === 1 ? 'Dein Lied liegt nur in diesem Browser und wurde noch nie gesichert.' : `Deine ${n} Lieder liegen nur in diesem Browser und wurden noch nie gesichert.`;
+  }
+  if ($('backupHint').hidden === !due) return;
+  $('backupHint').hidden = !due;
+  view.resize();
+}
+$('backupHintDo').onclick = runExport($('backupHintDo'), msg => { $('backupHintText').textContent = msg; });
+$('backupHintLater').onclick = () => { backup.snooze(7); checkBackupHint(); };
+$('backupHintOff').onclick = () => { cfg = settings.set({ backupHint: false }); $('backupHintOn').checked = false; checkBackupHint(); };
+$('backupHintOn').checked = cfg.backupHint !== false;
+$('backupHintOn').onchange = e => { cfg = settings.set({ backupHint: e.target.checked }); checkBackupHint(); };
+// Sicherung erfolgt (hier oder an anderer Stelle, z. B. Google Drive: backupDone() in storage.js)
+addEventListener('musiktool:backup', () => { showStorage(); setTimeout(checkBackupHint, 4000); });
+// Sind schon Lieder da, um dauerhaften Speicher bitten (beim ersten gespeicherten Lied fragt library.put)
+setTimeout(() => { library.count().then(n => { if (n) askPersist(); }).catch(() => {}); checkBackupHint(); }, 2500);
 
 // Automatisch verbinden wie im FM-1-Projekt: Chrome fragt einmal nach der Erlaubnis und merkt sie sich
 setView(cfg.view);
