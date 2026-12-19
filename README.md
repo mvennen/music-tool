@@ -128,6 +128,18 @@ und in Chrome `http://localhost:8000` öffnen.
 
 `audio.html` (im Menü „Audio-Testseite“) probiert die Erkennung über Mikrofon oder Audio-Interface aus, als Vorstufe für Gitarre, Cajón und Xylophon im Spieler: Eingang und Kanal wählen (Echo-Unterdrückung, Rauschfilter und Pegelautomatik aus), Stimmgerät (McLeod-Tonhöhe), Griff prüfen (die Seite kennt den erwarteten Gitarrengriff und prüft nach jedem Anschlag Saite für Saite, dazu freie Akkorderkennung über Tonklassen), Schläge erkennen und nach Anlernen als Bass, Slap oder Tip einordnen, Rhythmus zum Metronom (zu früh / zu spät) und Latenz messen. Einstellungen, Angelerntes und Latenz bleiben im Browser (`musiktool:v1:audio`). Die Auswertung steckt in `js/dsp.js` (ohne Abhängigkeiten, Tests in `tests/dsp.test.mjs`), Griffe in `js/guitar.js`, der Eingang in `js/audioin.js`.
 
+## Grundlagen üben
+
+`uebungen.html` (Menü › „Grundlagen üben“) trainiert kurze Grundlagen, unabhängig von Liedern (`js/drills.js`, Tests in `tests/drills.test.mjs`):
+
+- **Takt:** 12 Muster von Vierteln bis Sechzehntel, Synkopen, Grundgroove, Walzer und 6/8, jeweils ein Takt Einzählen mit Metronom. Geschlagen wird mit den **Drum-Pads** am SL (untere Reihe tief/Bass, obere hoch; InControl- und Drum-Modus), mit Klaviertasten, der Tastatur (F tief, J hoch) oder per Mikrofon (Cajón, Klatschen; Latenz von der Audio-Testseite wird abgezogen). Das Lauflicht zeigt Ziele und Schläge: grün genau (±40 ms), gelb gut (±90 ms), orange knapp, rot daneben; die Pads blinken in derselben Farbe. Ab 90 % steigt das Tempo beim nächsten Mal um 5 BPM.
+- **Akkorde, Keyboard:** Akkordsätze (C/F/G, Moll, Kadenz, Septakkorde, alle Dur/Moll), Umkehrung egal, fest oder wechselnd. Frei (misst die Zeit bis zum richtigen Griff) oder im Takt (neuer Akkord jeden Takt, geprüft auf der Eins). Tasten und Tasten-LEDs zeigen den Griff auf Wunsch, falsche Töne werden genannt.
+- **Akkorde, Gitarre:** „Eine Minute Wechsel“ zwischen zwei Griffen (z. B. Em ↔ Am, C ↔ G); das Mikrofon zählt saubere Anschläge.
+- **Finger, Keyboard:** Fünftonübungen, Terzen, Stärkung von 4 und 5, Sprünge und die C-Dur-Tonleiter mit Daumenuntersatz, rechts oder links, in den Lagen C, G, F, D. Nächste Taste mit Fingerzahl am Bildschirm und als LED; gemessen werden falsche Töne und die Gleichmäßigkeit (Schwankung der Abstände, Ziel unter 10 %).
+- **Finger, Gitarre:** „Spinne“ (Bünde 1–4 auf jeder Saite) per Mikrofon.
+
+Bestwerte stehen im Browser (`musiktool:v1:uebungen`).
+
 ## Aufnehmen (Live-Tonerkennung mit lokaler KI)
 
 `aufnehmen.html` (Menü › „Aufnehmen“) hört über Mikrofon oder Audio-Interface zu und zeigt live, welche Töne klingen, auch Akkorde: Notenbahn der letzten 8 Sekunden, darüber die Töne und der Akkordname. Die Erkennung macht das Modell **Basic Pitch** von Spotify (Apache 2.0) mit TensorFlow.js, komplett im Browser (`vendor/basicpitch/`, etwa 2 MB, siehe README dort). Nichts geht ins Netz.

@@ -58,7 +58,7 @@ export class Midi extends EventTarget {
     for (const input of this.access.inputs.values()) {
       input.onmidimessage = null;
       if (input.state !== 'connected' || /din/i.test(input.name)) continue;
-      input.onmidimessage = ev => this.#onMessage(ev.data, input.name);
+      input.onmidimessage = ev => this.#onMessage(ev.data, input.name, ev.timeStamp);
     }
     const out = [...this.access.outputs.values()].find(o => o.state === 'connected' && /incontrol/i.test(o.name)) || null;
     const changed = (out?.id ?? null) !== this.outId;
@@ -84,7 +84,7 @@ export class Midi extends EventTarget {
     }, 300);
   }
 
-  #onMessage(data, port) {
+  #onMessage(data, port, time = performance.now()) {
     const [status, a, b] = data;
     // Erste Eingabe nach einer längeren Pause: Das SL kann inzwischen im Standby gewesen sein
     const now = performance.now();
@@ -92,8 +92,11 @@ export class Midi extends EventTarget {
     this._lastIn = now;
     const type = status & 0xF0;
     const fromInControl = /incontrol/i.test(port);
-    if (type === 0x90 && b > 0 && !fromInControl) {
-      this.dispatchEvent(new CustomEvent('noteon', { detail: { pitch: a, velocity: b } }));
+    if ((type === 0x90 || type === 0x80) && !fromInControl && (status & 0x0F) === 9 && a >= 36 && a < 52) {
+      // Pads ohne InControl (Drum-Modus, Kanal 10, Noten 36–51) wie die InControl-Pads behandeln
+      this.dispatchEvent(new CustomEvent('pad', { detail: { pad: a < 44 ? a - 36 + 8 : a - 44, row: a < 44 ? 'unten' : 'oben', down: type === 0x90 && b > 0, velocity: b, time } })); // untere Reihe 36–43
+    } else if (type === 0x90 && b > 0 && !fromInControl) {
+      this.dispatchEvent(new CustomEvent('noteon', { detail: { pitch: a, velocity: b, time } }));
     } else if ((type === 0x80 || (type === 0x90 && b === 0)) && !fromInControl) {
       this.dispatchEvent(new CustomEvent('noteoff', { detail: { pitch: a } }));
     } else if (type === 0xB0 && !fromInControl) {
@@ -101,7 +104,7 @@ export class Midi extends EventTarget {
       this.#pedal(String(a), b);
     } else if ((type === 0x90 || type === 0x80) && fromInControl && PAD_NOTES.includes(a)) {
       // Die 16 Pads (InControl-Port) sind Speicherplätze für Sprungmarken, keine Töne
-      this.dispatchEvent(new CustomEvent('pad', { detail: { pad: PAD_NOTES.indexOf(a), down: type === 0x90 && b > 0 } }));
+      this.dispatchEvent(new CustomEvent('pad', { detail: { pad: PAD_NOTES.indexOf(a), row: PAD_NOTES.indexOf(a) < 8 ? 'oben' : 'unten', down: type === 0x90 && b > 0, velocity: b, time } }));
     } else if (type === 0xB0 && fromInControl) {
       // Knöpfe im InControl-Modus (z. B. Transport) als Bedienelemente
       if (b > 0) this.dispatchEvent(new CustomEvent('button', { detail: { cc: a } }));

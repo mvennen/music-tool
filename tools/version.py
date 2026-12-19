@@ -16,7 +16,7 @@ block = ('<!-- version:start -->\n'
          f'<meta name="version" content="{h}" data-date="{date}">\n'
          f'<script type="importmap">{json.dumps(imap)}</script>\n'
          '<!-- version:end -->')
-for name in ('index.html', 'remote.html', 'audio.html', 'aufnehmen.html'):
+for name in ('index.html', 'remote.html', 'audio.html', 'aufnehmen.html', 'uebungen.html'):
     p = os.path.join(root, name)
     if not os.path.exists(p):
         continue
