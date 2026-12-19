@@ -1128,8 +1128,33 @@ async function importBook(files, say) {
     await library.setMeta(s.pkg.title, { book: book.name, bookOrder: s.order });
   }
   if (songs[0] && !pkg) openPackage(songs[0].pkg);
+  await offerStale(book.name, new Set(songs.map(s => s.pkg.title)));
   say(`Buch „${book.name}“ eingelesen: ${songs.length} Lieder (${fresh} neu oder geändert)`
     + (skipped.length ? `, ${skipped.length} Datei(en) fehlten im Paket` : '') + '. Du findest es unter „Lieder“.');
+}
+
+// Lieder, die dem Buch zugeordnet sind, aber nicht mehr im eingelesenen Paket stehen (z. B. nach einem Umbau des Buchs):
+// zum Entfernen anbieten, Standard: alle ausgewählt. Nichts wird ohne Klick gelöscht.
+async function offerStale(bookName, keep) {
+  const stale = (await library.all()).filter(e => e.book === bookName && !keep.has(e.title));
+  if (!stale.length) return;
+  $('staleText').textContent = `${stale.length === 1 ? 'Dieses Lied gehört' : 'Diese ' + stale.length + ' Lieder gehören'} zu „${bookName}“, `
+    + `${stale.length === 1 ? 'steht' : 'stehen'} aber nicht mehr im eingelesenen Buch. Entfernen? Marken, Fortschritt und Versionen dieser Lieder gehen dabei verloren.`;
+  $('staleList').innerHTML = stale.map(e => `<li><label><input type="checkbox" checked value="${esc(e.title)}"> ${esc(e.title)}</label></li>`).join('');
+  const dlg = $('staleDlg');
+  const done = new Promise(res => {
+    $('staleKeep').onclick = () => { dlg.close(); res(0); };
+    $('staleDel').onclick = async () => {
+      const pick = [...$('staleList').querySelectorAll('input:checked')].map(i => i.value);
+      for (const t of pick) await library.remove(t);
+      dlg.close(); res(pick.length);
+    };
+    dlg.addEventListener('cancel', () => res(0), { once: true });
+  });
+  dlg.showModal();
+  const n = await done;
+  if (n && pkg && !(await library.entry(pkg.title))) $('songSub').textContent = '';
+  return n;
 }
 
 // ---------- Lied und Liederbuch als Datei ----------
