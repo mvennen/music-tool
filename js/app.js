@@ -1,5 +1,6 @@
 import { Midi, COLORS, HAND_LED, LEVELS, ledColor, PAD_LED, PADS_UP_LED, PADS_DOWN_LED } from './midi.js';
 import { settings, progress, library, accuracy, songPrefs, bookShelf, exportAll, importAll } from './storage.js';
+import { cleanInfo, songSubtitle, translateUrl } from './songinfo.js';
 import { measureOf, songLength, velocityAt } from './song.js';
 import { Player } from './player.js';
 import { RollView } from './view.js';
@@ -234,7 +235,7 @@ function showLevel(keepPlace) {
   if (measure) player.seek(measure * song.beatsPerMeasure);
   runStart = Date.now();
   $('songTitle').textContent = song.title;
-  $('songSub').textContent = [song.titleOriginal, song.composer].filter(Boolean).join(' · ') || ' ';
+  $('songSub').textContent = songSubtitle({ ...pkg, composer: song.composer }) || ' ';
   $('levelName').textContent = lv ? `${lv.level} · ${lv.name}${lv.kind === 'original' && !/original/i.test(lv.name) ? ' (Original)' : ''}` : '–';
   $('level').title = lv?.description || '';
   const warn = checkPackage(pkg, tr);
@@ -315,6 +316,10 @@ $('file').onchange = $('file2').onchange = async e => {
     if (p.levels.length) levelSong(p, p.levels[0]); // prüft, ob die Datei lesbar ist
     openPackage(p);
     const r = await library.put(p);
+    // Das Lied wurde hier umbenannt oder hat von Hand bearbeitete Angaben: so zeigen, wie es gespeichert ist
+    const saved = await library.entry(r.title);
+    if (saved && (r.title !== p.title || saved.shared)) openPackage(toPackage(saved.pkg));
+    if (p.book && saved && !saved.book) await library.setMeta(r.title, { book: p.book });
     if (r.count > 1) $('songSub').textContent += ` · ${r.isNew ? 'neue ' : ''}Version ${r.version} von ${r.count} (in „Meine Lieder“ wählbar)`;
   } catch (err) { $('songSub').textContent = 'Konnte die Datei nicht lesen oder speichern: ' + err.message; }
   e.target.value = '';
@@ -758,7 +763,7 @@ async function loadLibrary() {
     const done = new Set(doneRuns.map(r => (r.instrument || 'klavier') + ':' + r.level));
     const best = runs.reduce((m, r) => Math.max(m, accuracy(r)), 0);
     const last = runs.length ? runs[runs.length - 1].date : null;
-    const hay = norm([e.title, p.titleOriginal, p.composer, p.lyricist, p.origin, p.info, ...(p.lyrics || []), e.book, ...(p.tags || [])].join(' '));
+    const hay = norm([e.title, p.titleOriginal, p.titleTranslation, p.composer, p.lyricist, p.origin, p.info, ...(p.lyrics || []), e.book, ...(p.tags || [])].join(' '));
     // Fassungen (Versionen) mit eigenen Stufen und Tonart, damit die Liste alle zeigt
     const vers = (e.versions || []).length > 1 ? e.versions.map(v => {
       const vp = toPackage(v.pkg), vlv = {};
@@ -866,7 +871,7 @@ function renderSongList() {
     const head = (searching || lib.book in LIB_SPECIAL) && lib.songSort === 'book' && x.e.book !== prev ? `<li class="grp">${esc(x.e.book || 'Ohne Buch')}</li>` : '';
     prev = x.e.book;
     const no = x.e.book ? x.p.page ? 'S. ' + x.p.page : x.e.bookOrder ?? '' : '';
-    const sub = [x.p.titleOriginal, x.p.composer].filter(Boolean).join(' · ');
+    const sub = songSubtitle(x.p);
     return head + `<li><button class="song${lib.song === x.e.title ? ' on' : ''}" data-song="${esc(x.e.title)}">
       <span class="no">${esc(no)}</span>
       <span class="st"><b>${mark(x.e.title)}${x.e.fav ? ' <span class="fav" title="Favorit">★</span>' : ''}${pkg?.title === x.e.title ? ' <span class="pill small">offen</span>' : ''}</b><span class="mute">${mark(sub)}</span></span>
@@ -915,18 +920,20 @@ function renderInfo() {
     + (v.id === e.active ? '<b>aktiv</b>' : `<button class="small" data-act="${esc(e.title)}" data-ver="${v.id}">Aktiv setzen</button><button class="small" data-delver="${esc(e.title)}" data-ver="${v.id}">Löschen</button>`)
     + '</li>').join('') + '</ul>';
   box.innerHTML = `<div class="infohead">${coverHtml(b || { name: e.title }, 'wide')}<div><h3>${esc(e.title)}</h3>
-    <p class="mute">${esc([p.titleOriginal, p.composer].filter(Boolean).join(' · '))}</p>
+    <p class="mute">${esc(songSubtitle(p))}</p>
     <p class="mute">${b ? esc(b.name) + (p.page ? ' · S. ' + p.page : '') : 'Ohne Buch'}</p></div></div>
     ${fass}${arr || '<p class="mute">Dieses Lied hat kein Notenblatt.</p>'}
     <button class="pri wide" data-openpick="${esc(e.title)}">Öffnen${lib.pick.level ? ` · ${INSTRUMENTS[lib.pick.inst]} Stufe ${lib.pick.level}${lvName ? ' (' + esc(lvName) + ')' : ''}` : ''}</button>
     <dl>${st ? `<dt>Länge</dt><dd>${st.measures} Takte · etwa ${fmtMin(st.minutes)} bei ${st.bpm} BPM</dd><dt>Noten</dt><dd>${st.notes} im Original (rechts ${st.right}, links ${st.left})</dd>` : ''}
     <dt>Geübt</dt><dd>${x.runs.length ? `${x.runs.length}× · beste ${x.best} % · ${Math.round(practice / 60)} min` : 'noch nicht'}</dd>
     ${x.last ? `<dt>Zuletzt</dt><dd>${new Date(x.last).toLocaleDateString('de-DE')}</dd>` : ''}
-    <dt>Marken</dt><dd>${(e.marks || []).length}</dd>${p.source ? `<dt>Quelle</dt><dd>${esc(p.source)}</dd>` : ''}</dl>
+    <dt>Marken</dt><dd>${(e.marks || []).length}</dd>${p.source ? `<dt>Quelle</dt><dd>${esc(p.source)}</dd>` : ''}
+    ${p.lyricist ? `<dt>Text</dt><dd>${esc(p.lyricist)}</dd>` : ''}${p.tags?.length ? `<dt>Stichwörter</dt><dd>${esc(p.tags.join(', '))}</dd>` : ''}</dl>
     ${p.info ? `<p class="pre small">${esc(p.info)}</p>` : ''}
     ${p.lyrics?.length ? `<details><summary>Weitere Strophen</summary><p class="pre small">${p.lyrics.map(esc).join('\n\n')}</p></details>` : ''}
     <label class="inl">Buch <select data-book="${esc(e.title)}">${bookOptions(e.book || '')}</select></label>
-    <div class="row"><button data-fav="${esc(e.title)}" aria-pressed="${!!e.fav}">${e.fav ? '★ Favorit' : '☆ Favorit'}</button>
+    <div class="row"><button data-editsong="${esc(e.title)}" title="Titel, Originaltitel und Übersetzung, Komponist, Texter, Stichwörter, Notizen, Buch und Seite">Angaben bearbeiten</button>
+      <button data-fav="${esc(e.title)}" aria-pressed="${!!e.fav}">${e.fav ? '★ Favorit' : '☆ Favorit'}</button>
       <button data-dl="${esc(e.title)}" title="Als Liedpaket (.mxl) mit allen Stufen, Bildern und Vorschaubild; MuseScore öffnet das Original">Herunterladen</button>
       <button data-del="${esc(e.title)}">Löschen</button></div>
     <details><summary>Versionen (${e.versions.length})</summary>${vlist}</details>`;
@@ -1014,11 +1021,14 @@ $('libInfo').onclick = async e => {
     const p = await library.get(dl.dataset.dl);
     if (!p) return;
     dl.disabled = true; dl.textContent = 'Wird gepackt …';
-    try { download(await packSong(toPackage(p)), fileNameFor(p)); }
+    const inBook = libData.songs.find(s => s.e.title === dl.dataset.dl)?.e.book; // Buch steht am Eintrag, soll aber mit in die Datei
+    try { download(await packSong({ ...toPackage(p), ...(inBook ? { book: inBook } : {}) }), fileNameFor(p)); }
     catch (err) { $('libMsg').textContent = 'Konnte das Lied nicht packen: ' + err.message; }
     dl.disabled = false; dl.textContent = 'Herunterladen';
     return;
   }
+  const es = e.target.closest('[data-editsong]')?.dataset.editsong;
+  if (es !== undefined) { openSongDlg(es); return; }
   const edit = e.target.closest('[data-editbook]')?.dataset.editbook;
   if (edit !== undefined) { openBookDlg(edit); return; }
   const del = e.target.closest('[data-del]');
@@ -1042,6 +1052,57 @@ $('songsDlg').addEventListener('keydown', async e => {
   renderSongList(); renderInfo();
   $('songList').querySelector('.song.on')?.scrollIntoView({ block: 'nearest' });
 });
+
+// ---------- Angaben zum Lied bearbeiten (gelten für alle Versionen, siehe songinfo.js) ----------
+let songEdit = null; // Titel des Lieds im Dialog
+// „Übersetzen“ öffnet den Google Übersetzer mit dem Originaltitel; ohne Originaltitel gibt es nichts zu übersetzen
+function syncTransLink() {
+  const t = $('siOrig').value.trim(), a = $('siTransLink');
+  if (t) a.href = translateUrl(t); else a.removeAttribute('href');
+  a.setAttribute('aria-disabled', String(!t));
+}
+$('siOrig').addEventListener('input', syncTransLink);
+async function openSongDlg(title) {
+  const e = await library.entry(title);
+  if (!e) return;
+  const p = e.pkg || {};
+  songEdit = title;
+  $('siTitle').value = e.title;
+  $('siOrig').value = p.titleOriginal || '';
+  $('siTrans').value = p.titleTranslation || '';
+  $('siComposer').value = p.composer || '';
+  $('siLyricist').value = p.lyricist || '';
+  $('siTags').value = (Array.isArray(p.tags) ? p.tags : []).join(', ');
+  $('siInfo').value = p.info || '';
+  $('siPage').value = p.page ?? '';
+  const books = [...new Set([...shelf.map(b => b.name), ...(e.book ? [e.book] : [])])];
+  $('siBook').innerHTML = '<option value="">Kein Buch</option>' + books.map(n => `<option value="${esc(n)}"${n === e.book ? ' selected' : ''}>${esc(n)}</option>`).join('');
+  $('siMsg').textContent = '';
+  syncTransLink();
+  $('songDlg').showModal();
+  $('siTitle').focus();
+}
+// Offenes Lied nach geänderten Angaben neu laden, im selben Takt bleiben
+function reopenKeepingPlace(p) {
+  const m = player.song ? curMeasure() : 0;
+  openPackage(p);
+  if (m) gotoMeasure(m);
+}
+$('siSave').onclick = async () => {
+  const old = songEdit;
+  const info = cleanInfo({ title: $('siTitle').value, titleOriginal: $('siOrig').value, titleTranslation: $('siTrans').value, composer: $('siComposer').value,
+    lyricist: $('siLyricist').value, tags: $('siTags').value, info: $('siInfo').value, page: $('siPage').value });
+  if (!info.title) { $('siMsg').textContent = 'Bitte gib dem Lied einen Titel.'; $('siTitle').focus(); return; }
+  try { await library.saveInfo(old, info, { book: $('siBook').value || null }); }
+  catch (err) { $('siMsg').textContent = err.message; if (err.code === 'exists') $('siTitle').focus(); return; }
+  $('songDlg').close();
+  if (lib.song === old) lib.song = info.title;
+  lib.pick = null;
+  cfg = settings.get(); // „zuletzt geöffnet“ ist beim Umbenennen mitgezogen
+  if (pkg?.title === old) { const saved = await library.get(info.title); if (saved) reopenKeepingPlace(toPackage(saved)); }
+  renderSongs();
+};
+$('songDlg').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); $('siSave').click(); } });
 
 // ---------- Buch anlegen und bearbeiten ----------
 let bookEdit = { name: null, song: null, cover: null, meta: null };
@@ -1140,6 +1201,8 @@ async function importBook(files, say) {
   for (const [i, s] of songs.entries()) {
     say(`Lese „${book.name}“: Lied ${i + 1} von ${songs.length} …`);
     // Gleicher Titel schon in einem anderen Buch (z. B. „Leise rieselt der Schnee“ in zwei Büchern): eigenes Lied mit Buchkürzel
+    const known = await library.resolve(s.pkg.title); // hier umbenannt: beim Lied mit dem heutigen Titel ablegen
+    if (known !== s.pkg.title) s.pkg = { ...s.pkg, title: known };
     const other = await library.entry(s.pkg.title);
     if (other?.book && other.book !== book.name) s.pkg = { ...s.pkg, title: `${s.pkg.title} (${book.meta?.short || book.name})` };
     const r = await library.put(s.pkg);
@@ -1196,7 +1259,7 @@ async function packSong(p) {
   return songContainer(p, { preview });
 }
 // Liederbuch = ZIP: liederbuch.json (Bücher, Marken, Erfolge, Einstellungen) und je Liedversion ein Liedpaket (.mxl)
-$('libExport').onclick = async () => {
+async function exportLiederbuch(say) {
   const all = await exportAll();
   const entries = [], songs = [];
   let n = 0;
@@ -1206,7 +1269,7 @@ $('libExport').onclick = async () => {
     const folder = `lieder/${String(si + 1).padStart(3, '0')}-${fileNameFor(e).replace(/\.mxl$/, '')}`;
     const vs = [];
     for (const v of versions) {
-      $('libMsg').textContent = `Packe Lied ${++n} von ${total} …`;
+      say(`Packe Lied ${++n} von ${total} …`);
       const { pkg: vp, ...vmeta } = v;
       const p = toPackage(vp);
       if (p.levels.length) {
@@ -1220,8 +1283,14 @@ $('libExport').onclick = async () => {
   const data = { ...all, version: 2, songs };
   const blob = await writeZip([{ name: 'liederbuch.json', data: JSON.stringify(data) }, ...entries]);
   download(blob, `liederbuch-${new Date().toISOString().slice(0, 10)}.zip`);
-  $('libMsg').textContent = `Heruntergeladen (${Math.round(blob.size / 1024)} KB, ${total} Liedpakete).`;
+  say(`Heruntergeladen (${Math.round(blob.size / 1024)} KB, ${total} Liedpakete).`);
+}
+const runExport = (btn, say) => async () => {
+  btn.disabled = true;
+  try { await exportLiederbuch(say); } catch (err) { say('Konnte das Liederbuch nicht packen: ' + err.message); }
+  btn.disabled = false;
 };
+$('libExport').onclick = runExport($('libExport'), msg => { $('libMsg').textContent = msg; });
 $('libImport').onchange = async e => {
   const f = e.target.files[0]; e.target.value = '';
   if (!f) return;

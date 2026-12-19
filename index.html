@@ -134,7 +134,7 @@
   <header class="libhead">
     <button id="libBack" class="icon back" aria-label="Zurück">‹</button>
     <h2 id="libH">Bibliothek</h2>
-    <label class="search"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="sr">Lieder suchen</span><input id="libSearch" type="search" placeholder="Lied, Originaltitel, Komponist, Liedtext, Buch …  ( / )" autocomplete="off"></label>
+    <label class="search"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="sr">Lieder suchen</span><input id="libSearch" type="search" placeholder="Lied, Originaltitel, Übersetzung, Komponist, Stichwort, Liedtext, Buch …  ( / )" autocomplete="off"></label>
     <div class="seg" id="libInstSeg" role="group" aria-label="Instrument"><button data-linst="" class="on">Alle</button><button data-linst="klavier">Klavier</button><button data-linst="gitarre">Gitarre</button><button data-linst="cajon">Cajón</button></div>
     <label class="inl">Komplexität <select id="libMax"><option value="10">alle</option><option value="2">bis 2</option><option value="3">bis 3</option><option value="5">bis 5</option><option value="7">bis 7</option></select></label>
     <button data-close class="icon" aria-label="Bibliothek schließen">✕</button>
@@ -166,6 +166,21 @@
   <div class="coverbox"><div id="coverPrev"></div><div class="row"><label class="btn">Cover wählen<input id="coverFile" type="file" accept="image/*" hidden></label><button id="coverDel">Cover entfernen</button></div></div>
   <p id="bookMsg" class="mute"></p>
   <div class="row"><button id="bookDl" title="Cover, Buchangaben und alle Lieder des Buchs mit ihren Stufen als Buchpaket (.mxlbook)">Buch herunterladen</button><button id="bookDel">Buch löschen</button><button data-close>Abbrechen</button><button id="bookSave" class="pri">Speichern</button></div>
+</dialog>
+<dialog id="songDlg" class="form" aria-labelledby="songDlgH">
+  <h2 id="songDlgH">Angaben zum Lied</h2>
+  <p class="mute">Gilt für alle Versionen dieses Lieds und wird mit dem Lied heruntergeladen.</p>
+  <label>Titel <input id="siTitle" autocomplete="off"></label>
+  <label>Originaltitel <input id="siOrig" autocomplete="off" placeholder="z. B. いつも何度でも"></label>
+  <label>Übersetzung des Originaltitels
+    <span class="row"><input id="siTrans" autocomplete="off" placeholder="z. B. Immer und immer wieder"><a id="siTransLink" class="btn small" target="_blank" rel="noopener" title="Öffnet den Google Übersetzer mit dem Originaltitel in einem neuen Tab. Das Ergebnis trägst du hier ein.">Übersetzen ↗</a></span></label>
+  <label>Komponist <input id="siComposer" autocomplete="off"></label>
+  <label>Texter <input id="siLyricist" autocomplete="off"></label>
+  <label>Stichwörter <input id="siTags" autocomplete="off" placeholder="z. B. Film, Walzer (mit Komma trennen)"></label>
+  <label>Notizen <textarea id="siInfo" rows="4" placeholder="Infos zum Stück, Übehinweise …"></textarea></label>
+  <div class="row two"><label>Buch <select id="siBook"></select></label><label>Seite <input id="siPage" type="number" min="1" step="1" inputmode="numeric"></label></div>
+  <p id="siMsg" class="warn" role="alert"></p>
+  <div class="row"><button data-close>Abbrechen</button><button id="siSave" class="pri">Speichern</button></div>
 </dialog>
 <dialog id="staleDlg" aria-labelledby="staleH">
   <h2 id="staleH">Alte Lieder im Buch</h2>

@@ -1,4 +1,5 @@
 // Speichert Einstellungen und Erfolge im Browser (localStorage), Lieder in IndexedDB
+import { applyInfo, applyInfoToEntry, renameKey, mergeRuns, addAlias } from './songinfo.js';
 const KEY = 'musiktool:v1:';
 
 function read(name, fallback) {
@@ -104,7 +105,11 @@ export const library = {
   // Marken, Buch und Statistik bleiben am Lied. Gibt ein Objekt {version, isNew} zurück.
   async put(pkg) {
     const d = await db();
+    // Lied wurde hier umbenannt: unter dem heutigen Titel ablegen; von Hand bearbeitete Angaben gelten für alle Versionen
+    const title = await this.resolve(pkg.title);
+    if (title !== pkg.title) pkg = { ...pkg, title };
     const old = withVersions(await tx(d, 'readonly', st => st.get(pkg.title)));
+    if (old?.shared) pkg = applyInfo(pkg, old.shared);
     const now = new Date().toISOString();
     const json = sameContent(pkg);
     const same = old?.versions.find(v => sameContent(v.pkg) === json);
@@ -112,7 +117,30 @@ export const library = {
     let v = same;
     if (!v) { v = { id: versions.reduce((m, x) => Math.max(m, x.id), 0) + 1, pkg, added: now }; versions.push(v); }
     await tx(d, 'readwrite', st => st.put({ ...old, title: pkg.title, pkg: v.pkg, versions, active: v.id, added: old?.added || now, opened: now }));
-    return { version: v.id, isNew: !same, count: versions.length };
+    return { version: v.id, isNew: !same, count: versions.length, title: pkg.title };
+  },
+  // Heutiger Titel eines Lieds: gibt es den Titel nicht (mehr), aber ein Lied, das früher so hieß, dann dessen Titel
+  async resolve(title) {
+    const to = read('aliases', {})[title];
+    if (!to) return title;
+    const d = await db();
+    if (await tx(d, 'readonly', st => st.getKey(title))) return title;
+    return (await tx(d, 'readonly', st => st.getKey(to))) ? to : title;
+  },
+  // Angaben eines Lieds speichern (siehe songinfo.js), für alle Versionen; extra: weitere Felder des Eintrags (z. B. book).
+  // Mit neuem Titel wird das Lied umbenannt: Eintrag, Fortschritt, Einstellungen je Lied und „zuletzt geöffnet“ ziehen mit.
+  async saveInfo(title, info, extra = {}) {
+    const d = await db();
+    const e = withVersions(await tx(d, 'readonly', st => st.get(title)));
+    if (!e) throw new Error('Dieses Lied gibt es nicht mehr.');
+    const neu = info.title || title;
+    if (neu !== title && await tx(d, 'readonly', st => st.getKey(neu))) {
+      throw Object.assign(new Error(`Ein Lied mit dem Titel „${neu}“ gibt es schon. Wähle einen anderen Titel oder lösche das andere Lied zuerst.`), { code: 'exists' });
+    }
+    const next = { ...applyInfoToEntry(e, { ...info, title: neu }), ...extra };
+    await tx(d, 'readwrite', st => { if (neu !== title) st.delete(title); return st.put(next); });
+    if (neu !== title) renameSongKeys(title, neu);
+    return next;
   },
   // Aktive Version wählen
   async setActive(title, id) {
@@ -194,7 +222,7 @@ export async function exportAll() {
   const songs = ((await tx(d, 'readonly', st => st.getAll())) || []).map(withVersions);
   const books = (await tx(d, 'readonly', st => st.getAll(), BOOKS)) || [];
   return { format: 'musiktool-liederbuch', version: 1, exported: new Date().toISOString(),
-    songs, books, progress: read('progress', {}), songPrefs: read('songPrefs', {}) };
+    songs, books, progress: read('progress', {}), songPrefs: read('songPrefs', {}), aliases: read('aliases', {}) };
 }
 
 // Einlesen und mit dem Vorhandenen zusammenführen: nichts geht verloren. Versionen werden nach Inhalt
@@ -203,9 +231,12 @@ export async function importAll(data) {
   if (data?.format !== 'musiktool-liederbuch') throw new Error('Das ist keine Liederbuch-Datei des Musik Tools.');
   const d = await db();
   let songsNew = 0, versionsNew = 0, booksNew = 0;
+  const renamed = {}; // Titel in der Datei -> heutiger Titel hier (Lied wurde inzwischen umbenannt)
   for (const raw of data.songs || []) {
-    const inc = withVersions(raw);
+    let inc = withVersions(raw);
     if (!inc?.title) continue;
+    const now = await library.resolve(inc.title);
+    if (now !== inc.title) { renamed[inc.title] = now; inc = applyInfoToEntry(inc, { title: now }); }
     const here = withVersions(await tx(d, 'readonly', st => st.get(inc.title)));
     if (!here) { await tx(d, 'readwrite', st => st.put(inc)); songsNew++; versionsNew += inc.versions.length; continue; }
     const versions = [...here.versions];
@@ -215,7 +246,7 @@ export async function importAll(data) {
     for (const v of inc.versions) {
       const json = same(v.pkg);
       if (versions.some(x => same(x.pkg) === json)) continue;
-      versions.push({ ...v, id: next++ }); versionsNew++;
+      versions.push({ ...v, id: next++, pkg: applyInfo(v.pkg, { ...(here.shared || {}), title: here.title }) }); versionsNew++;
     }
     await tx(d, 'readwrite', st => st.put({
       ...inc, ...here, versions,
@@ -230,14 +261,16 @@ export async function importAll(data) {
     else await tx(d, 'readwrite', st => st.put({ ...b, ...here, info: here.info || b.info, cover: here.cover || b.cover }), BOOKS);
   }
   const prog = read('progress', {});
-  for (const [t, runs] of Object.entries(data.progress || {})) {
+  for (const [t0, runs] of Object.entries(data.progress || {})) {
+    const t = renamed[t0] || t0;
     const have = new Set((prog[t] || []).map(r => r.date));
     prog[t] = [...(prog[t] || []), ...runs.filter(r => !have.has(r.date))].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
   }
   write('progress', prog);
   const prefs = read('songPrefs', {});
-  for (const [t, p] of Object.entries(data.songPrefs || {})) prefs[t] = { ...p, ...prefs[t] };
+  for (const [t0, p] of Object.entries(data.songPrefs || {})) { const t = renamed[t0] || t0; prefs[t] = { ...p, ...prefs[t] }; }
   write('songPrefs', prefs);
+  write('aliases', { ...(data.aliases || {}), ...read('aliases', {}) });
   return { songsNew, versionsNew, booksNew };
 }
 
@@ -250,4 +283,18 @@ export const songPrefs = {
 export function accuracy(r) {
   const total = r.hits + r.wrong + (r.misses || 0);
   return total ? Math.round(100 * r.hits / total) : 0;
+}
+
+// ---------- Lied umbenennen: alles, was im localStorage nach Titel abgelegt ist, zieht mit ----------
+// Fortschritt (Erfolge) umschlüsseln; gibt es unter dem neuen Titel schon Durchgänge, werden sie zusammengelegt.
+// Eigene kleine Funktion, damit sie sich leicht durch progress.rename(alt, neu) ersetzen lässt.
+export function renameProgress(alt, neu) {
+  write('progress', renameKey(read('progress', {}), alt, neu, mergeRuns));
+}
+export function renameSongKeys(alt, neu) {
+  if (alt === neu) return;
+  renameProgress(alt, neu);
+  write('songPrefs', renameKey(read('songPrefs', {}), alt, neu));
+  if (read('settings', {}).lastSong === alt) settings.set({ lastSong: neu });
+  write('aliases', addAlias(read('aliases', {}), alt, neu));
 }
