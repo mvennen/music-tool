@@ -35,6 +35,7 @@
       <div id="menu" hidden>
         <label class="btn">Lied öffnen …<input id="file" type="file" accept=".mxl,.mxlbook,.json,.musicxml,.xml,.zip" hidden></label>
         <button id="demo">Beispiel laden</button>
+        <button id="connectMenu" class="narrow">Keyboard verbinden</button>
         <button id="progressBtn">Erfolge</button>
         <button id="linkBtn" title="Noten parallel auf iPad oder iPhone anzeigen">iPad koppeln</button>
         <hr>
@@ -66,6 +67,8 @@
       <div class="seg wide" role="radiogroup" aria-label="Lage der linken Hand"><button data-combo="compact" title="Linke Hand eine (oder zwei) Oktaven höher notiert, Hinweis 8vb: wenig Hilfslinien">Kompakt 8vb</button><button data-combo="real" title="Echte Tonhöhe, tiefe Noten mit Hilfslinien">Echte Tonhöhe</button></div></div>
     <label class="check" id="colorBox" title="Alle Noten zart blau (rechts) und grün (links) wie die LEDs; die Noten, die dran sind, kräftig">
       <input type="checkbox" id="handColors"> Hände farbig</label>
+    <label class="check" id="emptyBox" title="Hat eine Hand in dieser Stufe keine Noten (z. B. Stufe „Melodie“: unten nur Pausen), zeigt das Notenblatt nur das System der anderen Hand">
+      <input type="checkbox" id="hideEmpty"> Leeres System ausblenden</label>
     <div class="field" id="instBox" hidden>Instrument
       <div class="seg wide" id="instSeg" role="radiogroup" aria-label="Instrument"></div></div>
     <label class="field" id="levelBox">Stufe <b id="levelName">–</b><input id="level" type="range" min="0" max="4" step="1" value="0" aria-label="Stufe (Komplexität 1–10)"></label>
@@ -96,7 +99,7 @@
   <div class="seg hands" role="radiogroup" aria-label="Was du spielst" title="Am SL: Track ◀/▶">
     <button data-hands="L">Links</button><button data-hands="RL" class="on">Beide</button><button data-hands="R">Rechts</button>
   </div>
-  <div class="seg">
+  <div class="seg rare">
     <button id="drillBtn" aria-pressed="false" title="Nur die Lagenwechsel üben: letzter Ton vor und erster Ton nach jedem Sprung der Hand, im Lernmodus und in Schleife">Sprünge üben</button>
   </div>
   <div class="tp">
@@ -106,8 +109,9 @@
     <button id="fwd" class="round" title="Takt vor (→, am SL: ▶▶)" aria-label="Takt vor"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 6l6 6-6 6M5 6l6 6-6 6"/></svg></button>
   </div>
   <div class="pos"><b id="pos">Takt –</b><span id="stats"></span></div>
-  <label class="tempo" title="Übungstempo in Prozent vom Zieltempo">Tempo <input id="tempo" type="range" min="0.3" max="1.2" step="0.05" value="0.7"> <b id="tempoVal">70 %</b></label>
-  <div class="marks">
+  <button id="barMore" class="icon" aria-expanded="false" title="Tempo, Marken, Sprünge üben" aria-label="Mehr: Tempo, Marken, Sprünge üben"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg></button>
+  <label class="tempo rare" title="Übungstempo in Prozent vom Zieltempo">Tempo <input id="tempo" type="range" min="0.3" max="1.2" step="0.05" value="0.7"> <b id="tempoVal">70 %</b></label>
+  <div class="marks rare">
     <button id="markBtn" class="icon" title="Marke am Anfang dieses Takts setzen oder entfernen (Taste M)" aria-label="Marke setzen">◆</button>
     <select id="markSel" title="Zu einer Marke springen" aria-label="Zu Marke springen"><option value="">Marken</option></select>
   </div>

@@ -279,13 +279,15 @@ $('regSel').onchange = e => {
 
 // Ansicht: Notenblatt, Kombiniert (beide Hände in einem System) oder Notenbahn
 const isSheet = v => v === 'sheet' || v === 'combined';
-function sheetOpts() { return { layout: cfg.view === 'combined' ? cfg.combo : 'staves', colors: cfg.handColors }; }
+const hideEmptyOn = () => cfg.hideEmpty ?? innerWidth < 900; // leeres System ausblenden: Vorgabe nur auf schmalen Bildschirmen
+function sheetOpts() { return { layout: cfg.view === 'combined' ? cfg.combo : 'staves', colors: cfg.handColors, hideEmpty: hideEmptyOn() }; }
 function setView(v) {
   cfg = settings.set({ view: v });
   document.querySelectorAll('[data-view]').forEach(x => x.classList.toggle('on', x.dataset.view === v));
   $('main').classList.toggle('sheet', isSheet(v));
   $('comboBox').hidden = v !== 'combined';
   $('colorBox').hidden = !isSheet(v);
+  $('emptyBox').hidden = v !== 'sheet';
   view.keysOnly = isSheet(v);
   if (player.song) { sheet.load(player.song.xml, sheetOpts()).catch(err => { $('sheetMsg').textContent = 'Notenblatt konnte nicht angezeigt werden: ' + err.message; }); sendSong(); }
   sheet.show(isSheet(v));
@@ -300,6 +302,8 @@ document.querySelectorAll('[data-combo]').forEach(b => b.onclick = () => {
 document.querySelectorAll('[data-combo]').forEach(x => x.classList.toggle('on', x.dataset.combo === cfg.combo));
 $('handColors').checked = cfg.handColors;
 $('handColors').onchange = e => { cfg = settings.set({ handColors: e.target.checked }); sheet.setColors(cfg.handColors); sendSong(); };
+$('hideEmpty').checked = hideEmptyOn();
+$('hideEmpty').onchange = e => { cfg = settings.set({ hideEmpty: e.target.checked }); setView(cfg.view); };
 
 async function loadDemo() { const res = await fetch('songs/ode-an-die-freude.json'); return toPackage(await res.json()); }
 $('demo').onclick = async () => openPackage(await loadDemo());
@@ -1440,6 +1444,20 @@ $('backupHintOn').onchange = e => { cfg = settings.set({ backupHint: e.target.ch
 addEventListener('musiktool:backup', () => { showStorage(); setTimeout(checkBackupHint, 4000); });
 // Sind schon Lieder da, um dauerhaften Speicher bitten (beim ersten gespeicherten Lied fragt library.put)
 setTimeout(() => { library.count().then(n => { if (n) askPersist(); }).catch(() => {}); checkBackupHint(); }, 2500);
+
+// ---------- Schmale Bildschirme: Kopfzeile und Übungsleiste kompakt ----------
+// „Mehr“ in der Übungsleiste klappt Tempo, Marken und „Sprünge üben“ auf (unter 1100 px, sonst steht alles in einer Zeile)
+function setBarMore(open) {
+  document.querySelector('footer.bar').classList.toggle('more', open);
+  $('barMore').setAttribute('aria-expanded', String(open));
+  $('barMore').classList.toggle('on', open);
+  requestAnimationFrame(() => view.resize());
+}
+$('barMore').onclick = () => { cfg = settings.set({ barMore: !cfg.barMore }); setBarMore(cfg.barMore); };
+setBarMore(!!cfg.barMore);
+$('connectMenu').onclick = connectMidi;
+// Der Status steht schmal nur als Punkt da: Text als Tooltip und im Menü
+new MutationObserver(() => { $('midiState').title = $('midiState').textContent; }).observe($('midiState'), { childList: true, characterData: true, subtree: true });
 
 // Automatisch verbinden wie im FM-1-Projekt: Chrome fragt einmal nach der Erlaubnis und merkt sie sich
 setView(cfg.view);
