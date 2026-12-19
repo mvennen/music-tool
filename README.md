@@ -20,6 +20,7 @@
 - **Bücher:** Jedes Buch hat Name, Infos (z. B. Autor, Verlag, Notizen), Stichwörter und optional ein Cover-Bild; ohne Cover zeigt die Bibliothek ein farbiges Titelfeld.
 - **Angaben zum Lied:** In der Bibliothek rechts öffnet „Angaben bearbeiten“ einen Dialog für Titel, Originaltitel (z. B. japanisch), Übersetzung des Originaltitels, Komponist, Texter, Stichwörter, Notizen, Buch und Seite. Die Angaben gelten für alle Versionen des Lieds, auch für später eingelesene, und stehen beim Herunterladen in der Datei (`musiktool.json` bzw. `lied.json`). Die Übersetzung erscheint unter dem Titel („Original („Übersetzung“) · Komponist“) und wird mit durchsucht. Übersetzen kann die Seite nicht selbst (kein Server, keine KI): „Übersetzen ↗“ öffnet den Google Übersetzer mit dem Originaltitel, das Ergebnis trägst du ein. Ein neuer Titel benennt das Lied um: Versionen, Marken, Pads, Favorit, Buch, Erfolge, Stufe/Tonart/Zieltempo und „zuletzt geöffnet“ ziehen mit. Gibt es den Titel schon, kommt eine Meldung. Der alte Titel bleibt als Verweis gespeichert: Liest du das Lied später unter dem alten Titel wieder ein (z. B. mit einem überarbeiteten Buch), landet es als neue Version beim umbenannten Lied.
 - **Speicher und Sicherung:** Die Lieder liegen nur im Browser. Die Seite bittet den Browser um dauerhaften Speicher (beim ersten gespeicherten Lied und beim Start, wenn schon Lieder da sind); Chrome entscheidet das selbst und fragt nicht nach. In den Einstellungen steht „Speicher: dauerhaft“ oder „kann vom Browser gelöscht werden“, dazu die Belegung und das Datum der letzten Sicherung. „Liederbuch herunterladen“ gilt als Sicherung. Nach 14 Tagen ohne Sicherung erscheint über dem Notenblatt ein kleiner Hinweis mit „Jetzt sichern“, „Später“ (eine Woche Ruhe) und „Nicht mehr erinnern“ (in den Einstellungen wieder einschaltbar).
+- **Ohne Internet:** Nach dem ersten Besuch läuft der Spieler auch offline, ebenso jede Übungsseite, die schon einmal offen war (siehe „Offline“ unten). Nur die Kopplung mit dem iPad und die Schriftart brauchen Netz.
 - **Instrumente und Komplexität:** Jedes Arrangement gehört zu einem Instrument (Klavier, Gitarre, Cajón) und hat eine Komplexität 1–10 (1 Melodie in Fünftonlage … 5 leichte Begleitung … 8 voller Klaviersatz). Hat ein Lied Arrangements für mehrere Instrumente, wählst du das Instrument über dem Stufen-Slider. Ältere Lieder mit Stufen 1–5 werden beim Laden umgerechnet: die App schätzt die Komplexität jeder Stufe aus den Noten (Töne pro Anschlag, beide Hände, Dichte, kurze Noten, Sprünge, Umfang; `js/complexity.js`), Fortschritt und gewählte Stufe bleiben erhalten.
 - **iPad/iPhone:** „iPad koppeln“ zeigt einen QR-Code. Mit der Kamera scannen, dann erscheint dasselbe Notenblatt auf dem iPad oder iPhone und läuft live mit (Stufe, Tonart, Position). Tippen auf eine Note dort springt am Laptop hin. Die Verbindung vermittelt der kostenlose PeerJS-Dienst, die Noten laufen direkt zwischen den Geräten (WebRTC).
 - **Fingersätze:** werden für das ganze Lied optimiert (Daumen-Untersatz, Übersetzen, Spreizungen, schwarze Tasten). Bei großen Sprüngen setzt die Hand um (Lagenwechsel), statt sich zu verbiegen; das kostet umso mehr, je weniger Zeit dafür bleibt. Fingersätze aus der Lied-Datei haben Vorrang. Tests: `node --test tests/*.test.mjs`.
@@ -121,6 +122,19 @@ Fotos und Noten aus Büchern gehören nicht in dieses Repository.
 python3 -m http.server 8000
 ```
 und in Chrome `http://localhost:8000` öffnen.
+
+Der Service Worker (siehe „Offline“) ist auf `localhost` aus, damit beim Entwickeln nie ein alter Stand aus dem Cache kommt. Zum Testen `http://localhost:8000/?sw=1` öffnen (bleibt an, `?sw=0` schaltet ihn wieder ab und räumt den Cache weg).
+
+## Offline (Service Worker)
+
+`sw.js` im Wurzelverzeichnis, angemeldet von `js/offline.js` auf allen Seiten. Gespeichert wird nur, was von der eigenen Adresse kommt (nie Google-Schriften, Google-Anmeldung/Drive oder PeerJS):
+
+- **Seiten (HTML) und `version.json`:** erst Netz, ohne Netz aus dem Cache. Mit Netz gibt es also immer den neuesten Stand.
+- **Dateien mit `?v=<hash>`** (CSS, JS, vendor; den Anhang schreibt `tools/version.py` bei jedem Push): erst Cache. Der Hash ändert sich mit jedem Stand, eine solche Adresse ist nie veraltet; ältere Hashes derselben Datei werden gelöscht.
+- **JS/CSS ohne `?v=`** (`fm1/`, `sl-mk3.html`, Worker): erst Netz, ohne Netz aus dem Cache.
+- **Alles Übrige** (Lieder in `songs/`, Bilder, WASM, das KI-Modell in `vendor/basicpitch`): sofort aus dem Cache und im Hintergrund auffrischen. Das KI-Modell (etwa 3 MB) wird erst gespeichert, wenn „Aufnehmen“ geöffnet wurde.
+
+Bei der Installation liest der Service Worker `index.html` und lädt alles vor, was der Spieler braucht (samt Beispiellied); beim ersten Besuch einer Seite nennt sie ihm außerdem, was sie schon geladen hat. `tools/version.py` und der Workflow bleiben unverändert: neue Dateien in `js/` kommen von selbst in die Import-Map.
 
 ## Speicher im Browser
 
