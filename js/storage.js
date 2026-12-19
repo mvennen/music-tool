@@ -1,5 +1,7 @@
 // Speichert Einstellungen und Erfolge im Browser (localStorage), Lieder in IndexedDB
 import { applyInfo, applyInfoToEntry, renameKey, mergeRuns, addAlias } from './songinfo.js';
+import { compactRuns } from './practice.js';
+
 const KEY = 'musiktool:v1:';
 
 function read(name, fallback) {
@@ -35,13 +37,33 @@ export const settings = {
   set(patch) { const s = { ...this.get(), ...patch }; write('settings', s); return s; },
 };
 
-// Erfolge je Lied: Liste der Durchgänge
+// Erfolge je Lied: Liste der Durchgänge (Aufbau siehe practice.js). Schlüssel ist der Liedtitel.
+// Der Platz im localStorage ist knapp (etwa 5 MB): je Lied bleiben höchstens 200 Einträge, die Zählung je Takt nur
+// in den letzten 30; ältere Durchgänge werden je Tag zusammengefasst (compactRuns), nichts geht verloren.
 export const progress = {
   all() { return read('progress', {}); },
   add(title, run) {
     const all = this.all();
-    (all[title] ||= []).push(run);
-    write('progress', all);
+    all[title] = compactRuns([...(all[title] || []), run]);
+    this.save(all);
+  },
+  // Schreiben; ist der Speicher voll, alle Lieder enger zusammenfassen und noch einmal versuchen
+  save(all) {
+    if (write('progress', all)) return true;
+    for (const max of [100, 50, 20]) {
+      for (const t of Object.keys(all)) all[t] = compactRuns(all[t], { max, bars: Math.min(10, max) });
+      if (write('progress', all)) return true;
+    }
+    return false;
+  },
+  // Lied umbenannt: die Durchgänge ziehen mit; gibt es unter dem neuen Titel schon welche, werden sie zusammengelegt
+  rename(from, to) {
+    const all = this.all();
+    if (!from || !to || from === to || !all[from]) return false;
+    const have = new Set((all[to] || []).map(r => r.date));
+    all[to] = compactRuns([...(all[to] || []), ...all[from].filter(r => !have.has(r.date))].sort((a, b) => (a.date || '').localeCompare(b.date || '')));
+    delete all[from];
+    return this.save(all);
   },
   clear() { write('progress', {}); },
 };
@@ -266,9 +288,9 @@ export async function importAll(data) {
   for (const [t0, runs] of Object.entries(data.progress || {})) {
     const t = renamed[t0] || t0;
     const have = new Set((prog[t] || []).map(r => r.date));
-    prog[t] = [...(prog[t] || []), ...runs.filter(r => !have.has(r.date))].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+    prog[t] = compactRuns([...(prog[t] || []), ...runs.filter(r => !have.has(r.date))].sort((a, b) => (a.date || '').localeCompare(b.date || '')));
   }
-  write('progress', prog);
+  progress.save(prog);
   const prefs = read('songPrefs', {});
   for (const [t0, p] of Object.entries(data.songPrefs || {})) { const t = renamed[t0] || t0; prefs[t] = { ...p, ...prefs[t] }; }
   write('songPrefs', prefs);
@@ -289,10 +311,7 @@ export function accuracy(r) {
 
 // ---------- Lied umbenennen: alles, was im localStorage nach Titel abgelegt ist, zieht mit ----------
 // Fortschritt (Erfolge) umschlüsseln; gibt es unter dem neuen Titel schon Durchgänge, werden sie zusammengelegt.
-// Eigene kleine Funktion, damit sie sich leicht durch progress.rename(alt, neu) ersetzen lässt.
-export function renameProgress(alt, neu) {
-  write('progress', renameKey(read('progress', {}), alt, neu, mergeRuns));
-}
+export function renameProgress(alt, neu) { progress.rename(alt, neu); }
 export function renameSongKeys(alt, neu) {
   if (alt === neu) return;
   renameProgress(alt, neu);

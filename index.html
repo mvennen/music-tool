@@ -87,6 +87,8 @@
       <input type="checkbox" id="chords"> Akkorde leise mitspielen</label>
     <label class="field">Lautstärke der Akkorde <b id="chordVolVal">40</b><input id="chordVol" type="range" min="10" max="90" step="5" value="40" title="Anschlagstärke 10 (sehr leise) bis 90"></label>
     <p id="chordInfo" class="mute small"></p>
+    <div class="field" id="spotsBox" hidden title="Die Takte mit den meisten Fehlern aus deinen letzten Durchgängen dieser Stufe. „üben“ wiederholt die Stelle im Lernmodus als Schleife.">Deine Problemstellen
+      <div id="spotList" class="spots"></div></div>
     <hr>
     <p class="mute small">Stufe, Tonart, Lage und Zieltempo gelten nur für dieses Lied; Ton, Begleitung und Akkorde für alle.</p>
   </aside>
@@ -101,6 +103,9 @@
   </div>
   <div class="seg rare">
     <button id="drillBtn" aria-pressed="false" title="Nur die Lagenwechsel üben: letzter Ton vor und erster Ton nach jedem Sprung der Hand, im Lernmodus und in Schleife">Sprünge üben</button>
+  </div>
+  <div class="seg">
+    <button id="loopBtn" aria-pressed="false" title="Takte wiederholen (Taste L): 1. Klick = Anfang beim aktuellen Takt, 2. Klick = Ende beim aktuellen Takt, 3. Klick = Schleife aus">Schleife</button>
   </div>
   <div class="tp">
     <button id="start" class="round" title="Zum Anfang (Pos1, am SL: Stop 2×)" aria-label="Zum Anfang"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M18 6l-9 6 9 6z"/></svg></button>
@@ -214,6 +219,7 @@
     <tr><td>Pos1</td><td>Zum Anfang</td></tr>
     <tr><td>↑ / ↓</td><td>Stufe höher / tiefer</td></tr>
     <tr><td>M</td><td>Marke setzen oder entfernen</td></tr>
+    <tr><td>L</td><td>Schleife: 1× Anfang, 2× Ende (jeweils aktueller Takt), 3× aus</td></tr>
     <tr><td>Fußschalter</td><td>wie in den Einstellungen gewählt, z. B. Takt zurück</td></tr>
     <tr><td>SL ◀◀ / ▶▶</td><td>Takt zurück / vor</td></tr>
     <tr><td>SL Play</td><td>Start / Stopp (Spielen, Anhören)</td></tr>
@@ -227,6 +233,8 @@
 </dialog>
 <dialog id="progressDlg">
   <h2>Erfolge</h2>
+  <p id="practiceTime" class="mute"></p>
+  <section id="todayBox" hidden aria-labelledby="todayH"><h3 id="todayH">Heute üben</h3><ul id="todayList" class="list today"></ul></section>
   <ul id="progressList" class="list"></ul>
   <div class="row"><button data-close class="pri">Schließen</button></div>
 </dialog>

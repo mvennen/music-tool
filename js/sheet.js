@@ -27,6 +27,7 @@ export class SheetView {
     this.visible = false;
     this.targets = [];  // [{el, t}] Notenköpfe für den Klick
     this.onSeek = null; // Klick ins Notenblatt: onSeek(t in Vierteln)
+    this.loop = null;   // A–B-Schleife: [von, bis) in Vierteln, die Takte darin werden hinterlegt
     el.addEventListener('click', e => this.#click(e));
   }
 
@@ -107,6 +108,34 @@ export class SheetView {
     this.lastSig = null;
     const r0 = c.cursorElement?.getBoundingClientRect(), b0 = this.el.getBoundingClientRect();
     this.firstTop = r0?.height ? r0.top - b0.top + this.el.scrollTop : null; // erstes System: ganz nach oben scrollen
+    this.#drawLoop();
+  }
+
+  // A–B-Schleife: die Takte von range[0] bis vor range[1] (in Vierteln) farbig hinterlegen; null = keine
+  setLoop(range) {
+    const sig = range ? range.join('|') : '';
+    if (sig === (this.loop ? this.loop.join('|') : '')) return;
+    this.loop = range;
+    this.#drawLoop();
+  }
+  #drawLoop() {
+    this.el.querySelectorAll('rect.loopmark').forEach(r => r.remove());
+    const svg = this.el.querySelector('svg');
+    if (!this.loop || !this.ready || !svg) return;
+    try {
+      for (const row of this.osmd.GraphicSheet?.MeasureList || []) {
+        const ms = row.filter(Boolean);
+        const t = ms[0]?.parentSourceMeasure?.AbsoluteTimestamp?.RealValue * 4;
+        if (!(t >= this.loop[0] - 1e-6 && t < this.loop[1] - 1e-6)) continue;
+        const staves = ms.map(m => m.getVFStave?.()).filter(Boolean);
+        if (!staves.length) continue;
+        const top = staves[0].getYForLine(0) - 16, bottom = staves[staves.length - 1].getYForLine(4) + 16;
+        const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        r.setAttribute('class', 'loopmark');
+        for (const [k, v] of [['x', staves[0].getX()], ['y', top], ['width', staves[0].getWidth()], ['height', bottom - top]]) r.setAttribute(k, v);
+        svg.insertBefore(r, svg.firstChild);
+      }
+    } catch { /* ohne Markierung weiter */ }
   }
 
   // Cursor auf die Position (in Vierteln) setzen und die zu spielenden Noten einfärben

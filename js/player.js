@@ -21,6 +21,10 @@ export class Player extends EventTarget {
     this.jumpKeys = new Set(); // "R@12.5": erster Ton einer neuen Lage
     this.drill = false;
     this.jumpDirty = false;
+    // Zählung je Takt: {Takt-Index: [richtig, daneben, verpasst]}, wird mit dem Durchgang gespeichert
+    this.bars = {};
+    // A–B-Schleife: {a, b} Takt-Indizes (einschließlich), null = aus. Am Ende von Takt b geht es bei Takt a weiter.
+    this.loop = null;
     this._raf = 0;
   }
 
@@ -45,9 +49,30 @@ export class Player extends EventTarget {
 
   setHands(hands) { this.hands = hands; this.rebuild(); this.seek(this.pos); }
   setJumps(jumps) { this.jumps = jumps || []; this.rebuild(); }
-  setDrill(on) { this.drill = on; if (on) { this.stop(); this.mode = 'learn'; } this.rebuild(); this.seek(on ? 0 : this.pos); }
+  setDrill(on) { this.drill = on; if (on) { this.stop(); this.mode = 'learn'; this.loop = null; } this.rebuild(); this.seek(on ? 0 : this.pos); }
   isJump(n) { return this.jumpKeys.has(`${n.hand}@${n.t}`); }
   setMode(mode) { this.stop(); this.mode = mode; this.seek(this.pos); }
+
+  // Zählung je Takt: i = 0 richtig, 1 daneben, 2 verpasst
+  #count(t, i) { (this.bars[measureOf(this.song, t)] ||= [0, 0, 0])[i]++; }
+  resetStats() { this.stats = { hits: 0, misses: 0, wrong: 0, jumps: 0, jumpsClean: 0 }; this.bars = {}; }
+
+  // A–B-Schleife über die Takte a bis b setzen (null = aus) und an ihren Anfang springen. Gibt false zurück,
+  // wenn die geübten Hände dort nichts zu spielen haben.
+  setLoop(a, b = a) {
+    if (a == null || !this.song) { this.loop = null; this.#emit(); return a == null; }
+    const loop = { a: Math.max(0, Math.min(a, b)), b: Math.max(a, b) };
+    const [from, to] = this.#range(loop);
+    if (!this.song.notes.some(n => this.hands.includes(n.hand) && n.t >= from - 1e-6 && n.t < to - 1e-6)) return false;
+    if (this.drill) this.setDrill(false);
+    this.loop = loop;
+    this.seek(from);
+    return true;
+  }
+  // Anfang und Ende eines Taktbereichs in Vierteln
+  #range(loop) { const bpmM = this.song.beatsPerMeasure; return [loop.a * bpmM, Math.min((loop.b + 1) * bpmM, this.length)]; }
+  get loopRange() { return this.loop && this.song ? this.#range(this.loop) : null; }
+  toLoopStart() { if (this.loopRange) this.seek(this.loopRange[0]); }
 
   // Tatsächliches Tempo an Position t: Liedtempo (mit Tempowechseln) × Zieltempo/Grundtempo × Übungstempo
   bpmAt(t) {
@@ -126,25 +151,32 @@ export class Player extends EventTarget {
       if (step.notes.some(n => n.pitch === pitch)) {
         this.pressed.add(pitch);
         if (step.notes.every(n => this.pressed.has(n.pitch))) {
-          this.stats.hits++;
+          this.stats.hits++; this.#count(step.t, 0);
           if (step.notes.some(n => this.isJump(n))) { this.stats.jumps++; if (!this.jumpDirty) this.stats.jumpsClean++; }
           this.jumpDirty = false;
           this.stepIndex++;
           this.pressed.clear();
           this.pos = this.currentStep ? this.currentStep.t : this.length;
+          // Schleife: liegt der nächste Schritt hinter ihrem Ende, geht es an ihrem Anfang weiter
+          const lr = this.loopRange;
+          const first = lr ? this.steps.findIndex(s => s.t >= lr[0] - 1e-6 && s.t < lr[1] - 1e-6) : -1;
+          const wrap = first >= 0 && this.pos >= lr[1] - 1e-6;
           // Schritt geschafft: von step.t bis zur nächsten Position (für die Begleitung der anderen Hand)
-          this.dispatchEvent(new CustomEvent('step', { detail: { from: step.t, to: this.pos } }));
-          if (!this.currentStep) this.dispatchEvent(new Event('finished'));
+          this.dispatchEvent(new CustomEvent('step', { detail: { from: step.t, to: wrap ? Math.max(step.t, lr[1]) : this.pos } }));
+          if (wrap) {
+            this.stepIndex = first; this.pos = this.currentStep.t;
+            this.dispatchEvent(new Event('looped'));
+          } else if (!this.currentStep) this.dispatchEvent(new Event('finished'));
         }
       } else {
-        this.stats.wrong++;
+        this.stats.wrong++; this.#count(step.t, 1);
         if (step.notes.some(n => this.isJump(n))) this.jumpDirty = true;
         this.dispatchEvent(new CustomEvent('wrong', { detail: pitch }));
       }
     } else {
       const hit = this.song.notes.find(n => this.hands.includes(n.hand) && n.pitch === pitch && !this.done.has(n) && Math.abs(n.t - this.pos) < 0.35 * this.tempo + 0.15);
-      if (hit) { this.done.add(hit); this.stats.hits++; if (this.isJump(hit)) { this.stats.jumps++; this.stats.jumpsClean++; } }
-      else { this.stats.wrong++; this.dispatchEvent(new CustomEvent('wrong', { detail: pitch })); }
+      if (hit) { this.done.add(hit); this.stats.hits++; this.#count(hit.t, 0); if (this.isJump(hit)) { this.stats.jumps++; this.stats.jumpsClean++; } }
+      else { this.stats.wrong++; this.#count(Math.min(this.pos, this.length - 1e-6), 1); this.dispatchEvent(new CustomEvent('wrong', { detail: pitch })); }
     }
     this.#emit();
   }
@@ -162,9 +194,12 @@ export class Player extends EventTarget {
       const before = this.pos;
       this.pos += beats;
       for (const n of this.song.notes) {
-        if (this.mode === 'play' && this.hands.includes(n.hand) && n.t + 0.5 > before && n.t + 0.5 <= this.pos && !this.done.has(n)) { this.stats.misses++; if (this.isJump(n)) this.stats.jumps++; }
+        if (this.mode === 'play' && this.hands.includes(n.hand) && n.t + 0.5 > before && n.t + 0.5 <= this.pos && !this.done.has(n)) { this.stats.misses++; this.#count(n.t, 2); if (this.isJump(n)) this.stats.jumps++; }
       }
-      if (this.pos >= this.length) { this.pos = this.length; this.stop(); if (this.mode === 'play') this.dispatchEvent(new Event('finished')); }
+      // Schleife: am Ende des Bereichs ohne Pause wieder an seinen Anfang
+      const lr = this.loopRange;
+      if (lr && this.pos >= lr[1] && lr[1] > lr[0]) { this.seek(lr[0]); this.dispatchEvent(new Event('looped')); }
+      else if (this.pos >= this.length) { this.pos = this.length; this.stop(); if (this.mode === 'play') this.dispatchEvent(new Event('finished')); }
       this.#emit();
       this._raf = requestAnimationFrame(tick);
     };
