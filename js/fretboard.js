@@ -72,7 +72,7 @@ export class FretboardView {
     for (let f = 1; f <= FRETS; f++) if ([1, 3, 5, 7, 9, 12].includes(f)) g += `<text x="${(this.#x(f - 1) + this.#x(f)) / 2}" y="170" class="fno">${f}</text>`;
     for (let s = 0; s < 6; s++) {
       g += `<line x1="${this.#x(0)}" y1="${y(s)}" x2="${this.#x(FRETS)}" y2="${y(s)}" class="str" style="stroke-width:${1 + (5 - s) * 0.35}"/>`;
-      g += `<text x="30" y="${y(s) + 5}" class="sname">${STRING_NAMES[s]}</text>`;
+      g += `<text x="12" y="${y(s) + 5}" class="sname">${STRING_NAMES[s]}</text>`;
     }
     const dot = (p, cls) => {
       const cx = p.fret === 0 ? this.#x(0) - 14 : (this.#x(p.fret - 1) + this.#x(p.fret)) / 2;
