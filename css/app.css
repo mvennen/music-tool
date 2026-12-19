@@ -83,6 +83,7 @@ body.app header .title{display:flex;align-items:baseline;gap:4px 12px;flex-wrap:
 body.app header .title p{margin:0;font-size:15px}
 body.app header .row{gap:8px}
 body.app header button,body.app header .btn{min-height:40px;padding:6px 12px;gap:6px}
+body.app header a.btn{text-decoration:none;color:inherit}
 svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 button.icon{min-width:40px;justify-content:center;padding:6px 10px}
 #panelBtn[aria-pressed=true]{border-color:var(--acc)}
