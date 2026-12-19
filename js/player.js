@@ -14,8 +14,13 @@ export class Player extends EventTarget {
     this.steps = [];
     this.pressed = new Set();
     this.running = false;
-    this.stats = { hits: 0, misses: 0, wrong: 0 };
+    this.stats = { hits: 0, misses: 0, wrong: 0, jumps: 0, jumpsClean: 0 };
     this.done = new Set();
+    // Sprungstellen (Lagenwechsel): jumps = [{hand, t, before}] für die Zählung; drill = nur diese Stellen üben
+    this.jumps = [];
+    this.jumpKeys = new Set(); // "R@12.5": erster Ton einer neuen Lage
+    this.drill = false;
+    this.jumpDirty = false;
     this._raf = 0;
   }
 
@@ -29,10 +34,19 @@ export class Player extends EventTarget {
   rebuild() {
     if (!this.song) return;
     this.steps = buildSteps(this.song, this.hands);
+    this.jumpKeys = new Set(this.jumps.filter(j => this.hands.includes(j.hand)).map(j => `${j.hand}@${j.t}`));
+    if (this.drill) {
+      // Nur der letzte Ton vor und der erste nach jedem Lagenwechsel der geübten Hände
+      const keep = new Set(this.jumps.filter(j => this.hands.includes(j.hand)).flatMap(j => [j.before, j.t]).map(t => t.toFixed(4)));
+      this.steps = this.steps.filter(s => keep.has(s.t.toFixed(4)));
+    }
     this.length = songLength(this.song);
   }
 
   setHands(hands) { this.hands = hands; this.rebuild(); this.seek(this.pos); }
+  setJumps(jumps) { this.jumps = jumps || []; this.rebuild(); }
+  setDrill(on) { this.drill = on; if (on) { this.stop(); this.mode = 'learn'; } this.rebuild(); this.seek(on ? 0 : this.pos); }
+  isJump(n) { return this.jumpKeys.has(`${n.hand}@${n.t}`); }
   setMode(mode) { this.stop(); this.mode = mode; this.seek(this.pos); }
 
   // Tatsächliches Tempo an Position t: Liedtempo (mit Tempowechseln) × Zieltempo/Grundtempo × Übungstempo
@@ -80,6 +94,7 @@ export class Player extends EventTarget {
     if (this.stepIndex < 0) this.stepIndex = this.steps.length;
     if (this.mode === 'learn' && this.currentStep) this.pos = this.currentStep.t;
     this.done = new Set();
+    this.jumpDirty = false;
     // Lernen: gesprungen von want bis zum ersten eigenen Schritt (dazwischen liegen evtl. Töne der anderen Hand)
     this.dispatchEvent(new CustomEvent('seeked', { detail: { from: want, to: this.pos } }));
     this.#emit();
@@ -112,6 +127,8 @@ export class Player extends EventTarget {
         this.pressed.add(pitch);
         if (step.notes.every(n => this.pressed.has(n.pitch))) {
           this.stats.hits++;
+          if (step.notes.some(n => this.isJump(n))) { this.stats.jumps++; if (!this.jumpDirty) this.stats.jumpsClean++; }
+          this.jumpDirty = false;
           this.stepIndex++;
           this.pressed.clear();
           this.pos = this.currentStep ? this.currentStep.t : this.length;
@@ -121,11 +138,12 @@ export class Player extends EventTarget {
         }
       } else {
         this.stats.wrong++;
+        if (step.notes.some(n => this.isJump(n))) this.jumpDirty = true;
         this.dispatchEvent(new CustomEvent('wrong', { detail: pitch }));
       }
     } else {
       const hit = this.song.notes.find(n => this.hands.includes(n.hand) && n.pitch === pitch && !this.done.has(n) && Math.abs(n.t - this.pos) < 0.35 * this.tempo + 0.15);
-      if (hit) { this.done.add(hit); this.stats.hits++; }
+      if (hit) { this.done.add(hit); this.stats.hits++; if (this.isJump(hit)) { this.stats.jumps++; this.stats.jumpsClean++; } }
       else { this.stats.wrong++; this.dispatchEvent(new CustomEvent('wrong', { detail: pitch })); }
     }
     this.#emit();
@@ -144,7 +162,7 @@ export class Player extends EventTarget {
       const before = this.pos;
       this.pos += beats;
       for (const n of this.song.notes) {
-        if (this.mode === 'play' && this.hands.includes(n.hand) && n.t + 0.5 > before && n.t + 0.5 <= this.pos && !this.done.has(n)) this.stats.misses++;
+        if (this.mode === 'play' && this.hands.includes(n.hand) && n.t + 0.5 > before && n.t + 0.5 <= this.pos && !this.done.has(n)) { this.stats.misses++; if (this.isJump(n)) this.stats.jumps++; }
       }
       if (this.pos >= this.length) { this.pos = this.length; this.stop(); if (this.mode === 'play') this.dispatchEvent(new Event('finished')); }
       this.#emit();
