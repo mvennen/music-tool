@@ -126,6 +126,15 @@ und in Chrome `http://localhost:8000` öffnen.
 
 `audio.html` (im Menü „Audio-Testseite“) probiert die Erkennung über Mikrofon oder Audio-Interface aus, als Vorstufe für Gitarre, Cajón und Xylophon im Spieler: Eingang und Kanal wählen (Echo-Unterdrückung, Rauschfilter und Pegelautomatik aus), Stimmgerät (McLeod-Tonhöhe), Griff prüfen (die Seite kennt den erwarteten Gitarrengriff und prüft nach jedem Anschlag Saite für Saite, dazu freie Akkorderkennung über Tonklassen), Schläge erkennen und nach Anlernen als Bass, Slap oder Tip einordnen, Rhythmus zum Metronom (zu früh / zu spät) und Latenz messen. Einstellungen, Angelerntes und Latenz bleiben im Browser (`musiktool:v1:audio`). Die Auswertung steckt in `js/dsp.js` (ohne Abhängigkeiten, Tests in `tests/dsp.test.mjs`), Griffe in `js/guitar.js`, der Eingang in `js/audioin.js`.
 
+## Aufnehmen (Live-Tonerkennung mit lokaler KI)
+
+`aufnehmen.html` (Menü › „Aufnehmen“) hört über Mikrofon oder Audio-Interface zu und zeigt live, welche Töne klingen, auch Akkorde: Notenbahn der letzten 8 Sekunden, darüber die Töne und der Akkordname. Die Erkennung macht das Modell **Basic Pitch** von Spotify (Apache 2.0) mit TensorFlow.js, komplett im Browser (`vendor/basicpitch/`, etwa 2 MB, siehe README dort). Nichts geht ins Netz.
+
+- **Schnell:** Das Modell läuft in einem Hintergrund-Thread ohne Pause über die jeweils letzten 2 Sekunden. Vorläufige Ergebnisse bis 35 ms vor dem Ende erscheinen sofort (blass) und werden im nächsten Lauf bestätigt. Beim Start misst die Seite WebGL (Grafikkarte) und WASM und nimmt das schnellere. Einzeltöne zeigt zusätzlich die schnelle Tonhöhenerkennung aus `js/dsp.js` (gelber Rahmen). Die aktuelle Verzögerung steht oben (im Test-Container ohne Grafikkarte etwa 210 ms).
+- **Noten aufnehmen:** Tempo, Takt und Raster wählen, mit Metronom und Einzählen oder frei (dann schätzt die App das Tempo). Nach dem Stopp werden doppelte Töne zusammengefasst, Obertöne ausgefiltert (schwächere Töne eine Oktave, Duodezime … über einem gleichzeitigen kräftigeren Ton), Akkordanschläge innerhalb von 70 ms zusammengelegt und alles ins Raster eingerastet (`js/transcribe.js`). Das Ergebnis erscheint als Notenblatt und geht als MusicXML in die Bibliothek, direkt in den Spieler oder als Download. Gitarre wird wie üblich eine Oktave höher notiert.
+- **Kalibrierung:** Latenz per Lautsprecher-Klicks (verschiebt die Aufnahme passend zum Metronom) und Ruhepegel (leiser gilt als Stille). Beides teilt sich die Seite mit der Audio-Testseite.
+- Läuft auch auf dem iPad (Safari oder Chrome); WebGL macht es dort schnell.
+
 ## FM-1-Synth
 
 Unter `fm1/` läuft die Klang-Engine des M-VAVE FM-1 plus ein Supersaw-/8-Bit-Synth, voll gemappt auf das SL MkIII. Details in [fm1/README.md](fm1/README.md).

@@ -1267,6 +1267,9 @@ connectMidi();
 // Zuletzt geöffnetes Lied wieder laden
 (async () => {
   try {
+    // index.html?lied=Titel öffnet ein Lied aus der Bibliothek (z. B. nach einer Aufnahme)
+    const want = new URLSearchParams(location.search).get('lied');
+    if (want && await openSaved(want)) { history.replaceState(null, '', location.pathname); return; }
     if (cfg.lastSong && await openSaved(cfg.lastSong)) return;
     if (cfg.lastSong === 'Ode an die Freude') openPackage(await loadDemo());
   } catch (err) { $('songSub').textContent = 'Konnte das letzte Lied nicht öffnen: ' + err.message; }
