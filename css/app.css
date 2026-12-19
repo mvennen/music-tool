@@ -139,3 +139,126 @@ body.app main{position:relative}
 @media (max-width:900px){#panel{position:absolute;right:0;top:0;bottom:0;z-index:15;box-shadow:-8px 0 24px #0b143340}}
 @media (max-width:1100px){body.app header .title p{display:none}body.app h1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}body.app header .title{flex-wrap:nowrap;min-width:6em}}
 @media (max-width:760px){#panelBtn{font-size:0;gap:0}#songsBtn{font-size:0;gap:0}}
+
+/* ---------- Bibliothek ---------- */
+:root{--klavier:#3b7bf0;--gitarre:#b35400;--cajon:#8a4fd0;--sel:light-dark(#e3f5f6,#1b3360)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+dialog.lib{width:min(1500px,96vw);height:min(940px,94vh);padding:0;display:none;flex-direction:column;overflow:hidden}
+dialog.lib[open]{display:flex}
+dialog.lib .libhead{border-bottom:0;justify-content:flex-start;display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding:14px 18px;background:#0b1433;color:#eef1ff}
+.libhead h2{font:800 28px/1.05 "Red Hat Display",sans-serif;margin:0;color:#eef1ff}
+.libhead .search{flex:1 1 280px;display:flex;align-items:center;gap:8px;margin:0;background:#131f4a;border:1px solid #26346b;border-radius:10px;padding:0 12px}
+.libhead .search .i{stroke:#a5b0dc;flex:none}
+.libhead .search input{flex:1;min-width:0;border:0;background:transparent;color:#eef1ff;font:16px "Red Hat Text";min-height:44px;outline:none}
+.libhead .search:focus-within{outline:3px solid var(--acc);outline-offset:2px}
+.libhead .seg{border-color:#26346b}
+.libhead .seg button{color:#eef1ff;min-height:40px;padding:6px 12px}
+.libhead .seg button.on{color:#0b1433}
+.libhead select{background:#131f4a;color:#eef1ff;border-color:#26346b}
+.libhead button.icon{background:#131f4a;color:#eef1ff;border-color:#26346b}
+.libhead .back{display:none;font-size:24px}
+label.inl{display:inline-flex;gap:8px;align-items:center;margin:0}
+.libcols{flex:1;min-height:0;display:grid;grid-template-columns:minmax(240px,300px) minmax(0,1fr) minmax(280px,380px)}
+.libcols > *{min-height:0;overflow:auto;padding:14px 16px}
+.libbooks,.libinfo{background:var(--panel)}
+.libbooks{border-right:1px solid var(--line);display:flex;flex-direction:column;gap:8px}
+.libinfo{border-left:1px solid var(--line);display:flex;flex-direction:column;gap:12px}
+.libsongs{background:var(--bg);display:flex;flex-direction:column;gap:8px}
+.colhead{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between}
+.colhead h3{margin:0;font:800 20px/1.15 "Red Hat Display",sans-serif}
+.libsongs .colhead h3{font-size:24px;flex:1 1 auto}
+.colhead select{min-height:36px;font-size:14px}
+#bookList,#songList{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+#bookList .sep{height:1px;background:var(--line);margin:6px 0}
+#bookList button,#songList button.song{width:100%;display:flex;align-items:center;gap:10px;text-align:left;border:1px solid transparent;background:transparent;border-radius:10px;padding:8px 10px;font-weight:400;min-height:44px}
+#bookList button:hover,#songList button.song:hover{border-color:var(--line)}
+#bookList button.on,#songList button.song.on{background:var(--sel);border-color:var(--acc)}
+#bookList button.shelf{justify-content:space-between;font-weight:600}
+#bookList button.bk{align-items:flex-start}
+.bkt{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
+.bkt b{font-size:15px;line-height:1.25}
+.bkt .mute{font-size:13px}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin:0}
+.ichip{font-size:12px;font-weight:600;padding:0 7px;border-radius:999px;color:#fff;background:var(--klavier);white-space:nowrap}
+.ichip.i-gitarre{background:var(--gitarre)}.ichip.i-cajon{background:var(--cajon)}
+.prog{height:4px;border-radius:2px;background:var(--line);overflow:hidden;display:block}
+.prog i{display:block;height:100%;background:var(--acc)}
+.gcover{flex:none;width:52px;height:70px;border-radius:6px;object-fit:cover;box-shadow:0 2px 6px #0003;display:flex;align-items:flex-end;padding:5px;background:linear-gradient(160deg,hsl(var(--h) 60% 62%),hsl(var(--h) 55% 30%) 65%)}
+.gcover b{font:800 10px/1.1 "Red Hat Display",sans-serif;color:#fff;white-space:pre-line;overflow:hidden;word-break:break-word}
+.gcover.big{width:100%;height:auto;aspect-ratio:3/4;max-height:300px;object-fit:contain;background-color:var(--bg)}
+span.gcover.big{aspect-ratio:3/4;padding:16px}span.gcover.big b{font-size:22px}
+.gcover.wide{width:84px;height:112px}span.gcover.wide b{font-size:12px}
+#songList .grp{margin:10px 0 2px;font:700 14px "Red Hat Display",sans-serif;color:var(--mute)}
+#songList button.song{background:var(--panel);border-color:var(--line);flex-wrap:wrap}
+#songList .no{width:38px;color:var(--mute);font-size:13px;text-align:right;flex:none}
+#songList .st{flex:1 1 200px;min-width:0;display:flex;flex-direction:column}
+#songList .st b{font-size:16px}
+#songList .st .mute{font-size:14px}
+#songList .best{width:84px;text-align:right;font-size:14px;flex:none}
+#songList .empty{padding:20px 0}
+.fav{color:#e0a400}
+mark{background:#f7e463;color:#0b1433;border-radius:3px;padding:0 1px}
+.dots{display:flex;flex-direction:column;gap:3px}
+.lane{display:flex;align-items:center;gap:4px;--c:var(--klavier)}
+.lane.i-gitarre{--c:var(--gitarre)}.lane.i-cajon{--c:var(--cajon)}
+.lane b{width:14px;font-size:12px;color:var(--c);text-align:center}
+.lane i{width:9px;height:9px;border-radius:50%;background:var(--line)}
+.lane i.has{background:var(--c)}
+.lane i.done{background:var(--acc)}
+.lane i.org{box-shadow:0 0 0 2px var(--panel),0 0 0 3.5px var(--c)}
+.libinfo h3{margin:0;font:800 24px/1.1 "Red Hat Display",sans-serif}
+.libinfo p{margin:2px 0}
+.infohead{display:flex;gap:14px;align-items:flex-start}
+.arr{display:flex;flex-direction:column;gap:6px}
+.arr > .mute{font:700 14px "Red Hat Display",sans-serif}
+.lvbtns{display:flex;flex-wrap:wrap;gap:6px}
+button.lv{--c:var(--klavier);min-width:44px;min-height:40px;padding:4px 10px;justify-content:center;border:2px solid var(--c);background:transparent;font-weight:700}
+button.lv.i-gitarre{--c:var(--gitarre)}button.lv.i-cajon{--c:var(--cajon)}
+button.lv.on{background:var(--c);color:#fff}
+button.lv.done::after{content:"✓";margin-left:4px;font-size:12px}
+button.wide{width:100%;justify-content:center;min-height:48px;font:700 17px "Red Hat Display",sans-serif}
+.libinfo dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;margin:0;font-size:15px}
+.libinfo dt{color:var(--mute)}.libinfo dd{margin:0}
+.libinfo .row{margin:0}
+.pre{white-space:pre-line}.small{font-size:14px}
+.pill.small{font-size:12px;padding:1px 8px;font-weight:600}
+.libfoot{padding:10px 16px;border-top:1px solid var(--line);margin:0}
+.libbooks #newBook{align-self:flex-start;margin-top:4px}
+@media (max-width:1100px){
+  .libcols{grid-template-columns:minmax(220px,280px) minmax(0,1fr)}
+  .libinfo{display:none}
+  dialog.lib.showinfo .libinfo{display:flex;position:absolute;right:0;top:72px;bottom:56px;width:min(400px,92%);box-shadow:-8px 0 24px #0004;z-index:2}
+  dialog.lib.showinfo .libhead .back{display:inline-flex}
+}
+@media (max-width:720px){
+  .libcols{grid-template-columns:minmax(0,1fr)}
+  .libsongs{display:none}
+  dialog.lib.showsongs .libbooks{display:none}
+  dialog.lib.showsongs .libsongs{display:flex}
+  dialog.lib.showsongs .libhead .back{display:inline-flex}
+  dialog.lib.showinfo .libinfo{top:0;bottom:0;width:100%}
+}
+
+/* Gitarre: Griffbrett statt Klaviatur */
+#guitar{display:none}
+body.guitar #roll{display:none}
+body.guitar #keyBox,body.guitar #regBox{display:none}
+body.guitar #guitar{display:grid;grid-template-columns:auto auto 1fr;align-items:center;gap:4px 16px;padding:6px 16px;flex:0 0 auto;border-top:1px solid var(--line);background:var(--panel);color:var(--ink);min-height:180px}
+#guitar .gchord{min-width:150px;display:flex;justify-content:center}
+#guitar .gchord .cname{font:800 32px "Red Hat Display",sans-serif}
+#guitar .gnext{display:flex;flex-direction:column;align-items:center;color:var(--mute);font-size:13px;min-width:90px}
+#guitar .gnext b{font-size:20px;color:var(--ink)}
+#guitar .fb{width:100%;height:auto;max-height:200px}
+#guitar .fb .wood{fill:color-mix(in srgb,var(--panel) 80%,#b07a3c)}
+#guitar .fb .fret{stroke:color-mix(in srgb,var(--ink) 35%,transparent);stroke-width:2}
+#guitar .fb .nut{stroke:var(--ink);stroke-width:6}
+#guitar .fb .str{stroke:color-mix(in srgb,var(--ink) 70%,transparent)}
+#guitar .fb .inlay{fill:color-mix(in srgb,var(--ink) 15%,transparent)}
+#guitar .fb .fno,#guitar .fb .sname{fill:var(--mute);font:600 12px "Red Hat Text";text-anchor:middle}
+#guitar .fb .now{fill:var(--right);stroke:var(--panel);stroke-width:2}
+#guitar .fb .now.open{fill:none;stroke:var(--right);stroke-width:4}
+#guitar .fb .held{fill:color-mix(in srgb,var(--right) 35%,transparent)}
+#guitar .fb .held.open{fill:none;stroke:color-mix(in srgb,var(--right) 45%,transparent);stroke-width:3}
+#guitar .fb .dtxt{fill:#fff;font:700 13px "Red Hat Text";text-anchor:middle;pointer-events:none}
+#guitar .gheard{grid-column:1 / -1;font-size:14px;color:var(--mute);min-height:1.2em}
+#micBtn.on{background:var(--acc);color:#0b1433;border-color:var(--acc)}

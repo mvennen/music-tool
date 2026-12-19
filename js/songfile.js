@@ -1,11 +1,26 @@
-// Lied-Pakete: ein Lied mit bis zu 5 vorab berechneten Schwierigkeitsstufen, jede als MusicXML.
-// Im Speicher: {format:'musiktool-lied', version:2, title, titleOriginal, composer, source, bpm,
-//  levels:[{level:1..5, name, description, musicxml}], images?:[{name, caption, data}], cover?}
+// Lied-Pakete: ein Lied mit Arrangements je Instrument und Komplexität 1–10, jedes als MusicXML.
+// Im Speicher: {format:'musiktool-lied', version:2, scale:10, title, titleOriginal, composer, source, bpm, tags?,
+//  levels:[{level:1..10 (Komplexität), instrument:'klavier'|'gitarre'|'cajon', kind:'original'|'vereinfacht'|'ausgebaut',
+//           name, description, musicxml}], images?:[{name, caption, data}], cover?}
+// Ältere Pakete hatten feste Stufen 1–5 (5 = Original, nur Klavier); sie werden beim Lesen auf die Skala 1–10 umgerechnet.
 // Als Datei: Liedpaket (.mxl, ZIP wie komprimiertes MusicXML, siehe README) oder älteres JSON.
 // Ältere Lieder (nur Notenliste), einzelne MusicXML- und fremde .mxl-Dateien werden in dieselbe Form gebracht.
 import { normalizeSong, parseMusicXML, songLength, noteName } from './song.js';
 import { transposeMusicXML } from './transpose.js';
 import { readZip, writeZip, isZip, text, dataUrlBytes, bytesDataUrl } from './zip.js';
+import { estimateComplexity } from './complexity.js';
+
+export const INSTRUMENTS = { klavier: 'Klavier', gitarre: 'Gitarre', cajon: 'Cajón' };
+export const instrumentOf = l => (INSTRUMENTS[l?.instrument] ? l.instrument : 'klavier');
+// Instrumente eines Pakets in fester Reihenfolge
+export const packageInstruments = pkg => Object.keys(INSTRUMENTS).filter(k => (pkg.levels || []).some(l => instrumentOf(l) === k));
+// Stufen eines Instruments, leichteste zuerst
+export const instrumentLevels = (pkg, inst) => (pkg.levels || []).filter(l => instrumentOf(l) === inst);
+// Original (oder sonst die schwerste Stufe) eines Instruments
+export const originalLevel = (pkg, inst) => {
+  const l = instrumentLevels(pkg, inst);
+  return l.find(x => x.kind === 'original') || l[l.length - 1] || null;
+};
 
 export const MXL_MIME = 'application/vnd.recordare.musicxml';
 const IMG_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
@@ -28,7 +43,7 @@ function fromContainer(files, fileName) {
   };
   if (meta?.format === 'musiktool-lied') {
     const { levels: lv = [], images = [], cover, preview, version, ...rest } = meta;
-    const levels = lv.filter(l => files.has(l.file)).map(l => ({ level: l.level, name: l.name, description: l.description, musicxml: text(files.get(l.file)) }));
+    const levels = lv.filter(l => files.has(l.file)).map(({ file, ...l }) => ({ ...l, musicxml: text(files.get(file)) }));
     const pkg = toPackage({ ...rest, levels });
     const imgs = images.map(i => ({ name: i.name || i.file.split('/').pop(), caption: i.caption || '', data: img(i.file) })).filter(i => i.data);
     if (imgs.length) pkg.images = imgs;
@@ -47,7 +62,10 @@ function fromContainer(files, fileName) {
 // dazu je Stufe eine MusicXML, musiktool.json (Metadaten), Bilder, Cover und ein Vorschaubild (PNG der ersten Seite).
 export async function songContainer(pkg, { preview } = {}) {
   if (!pkg.levels?.length) throw new Error('Dieses Lied hat kein Notenblatt und lässt sich nicht als Liedpaket speichern.');
-  const levels = [...pkg.levels].sort((a, b) => b.level - a.level).map(l => ({ ...l, file: `stufen/stufe-${l.level}-${slug(l.name).toLowerCase()}.musicxml` }));
+  // Original zuerst (MuseScore & Co. öffnen die erste Datei), dann nach Instrument und Komplexität
+  const rank = l => (l.kind === 'original' && instrumentOf(l) === 'klavier' ? -1 : 0);
+  const levels = [...pkg.levels].sort((a, b) => rank(a) - rank(b) || (a.kind === 'original' ? -1 : 0) - (b.kind === 'original' ? -1 : 0) || b.level - a.level)
+    .map(l => ({ ...l, file: `stufen/${instrumentOf(l)}-${String(l.level).padStart(2, '0')}-${slug(l.name).toLowerCase()}.musicxml` }));
   const images = (pkg.images || []).map((im, i) => {
     const { type, bytes } = dataUrlBytes(im.data);
     return { file: `bilder/${String(i + 1).padStart(2, '0')}-${slug(im.name.replace(/\.\w+$/, ''))}.${EXT[type] || 'bin'}`, name: im.name, caption: im.caption || '', bytes };
@@ -84,35 +102,65 @@ export function toPackage(raw, fileName = '') {
     if (/\.json$/i.test(fileName) || raw.trim().startsWith('{')) return toPackage(JSON.parse(raw));
     const song = parseMusicXML(raw);
     return {
-      format: 'musiktool-lied', version: 2, title: song.title, titleOriginal: '', composer: song.composer, source: fileName, bpm: song.bpm,
-      levels: [{ level: 5, name: LEVEL_NAMES[5], description: 'Importierte MusicXML-Datei', musicxml: raw }],
+      format: 'musiktool-lied', version: 2, scale: 10, title: song.title, titleOriginal: '', composer: song.composer, source: fileName, bpm: song.bpm,
+      levels: [{ level: estimateComplexity(song), instrument: guessInstrument(raw), kind: 'original', name: LEVEL_NAMES[5], description: 'Importierte MusicXML-Datei', musicxml: raw }],
     };
   }
   if (Array.isArray(raw.levels) && raw.levels.length) {
-    const levels = raw.levels
+    let levels = raw.levels
       .filter(l => l && typeof l.musicxml === 'string')
-      .map(l => ({ level: +l.level, name: l.name || LEVEL_NAMES[+l.level] || 'Stufe ' + l.level, description: l.description || '', musicxml: l.musicxml }))
-      .sort((a, b) => a.level - b.level);
-    return { ...raw, format: 'musiktool-lied', version: 2, title: raw.title || 'Ohne Titel', levels };
+      .map(l => ({ ...l, level: +l.level, instrument: instrumentOf(l), name: l.name || LEVEL_NAMES[+l.level] || 'Stufe ' + l.level, description: l.description || '', musicxml: l.musicxml }));
+    if (raw.scale !== 10) levels = migrateLevels(levels);
+    levels.sort((a, b) => Object.keys(INSTRUMENTS).indexOf(a.instrument) - Object.keys(INSTRUMENTS).indexOf(b.instrument) || a.level - b.level);
+    return { ...raw, format: 'musiktool-lied', version: 2, scale: 10, title: raw.title || 'Ohne Titel', levels };
   }
   // Altes Format: nur eine Notenliste, ohne Notenblatt
   const song = normalizeSong(raw);
   return { title: song.title, titleOriginal: song.titleOriginal, composer: song.composer, source: song.source, bpm: song.bpm, levels: [], legacy: raw };
 }
 
-// Lädt eine Stufe als spielbares Lied, optional transponiert
+// Instrument einer fremden MusicXML: Tabulatur oder Stimme „Gitarre“/„Guitar“ -> Gitarre, Schlagzeug-Schlüssel -> Cajón
+export function guessInstrument(xml) {
+  const head = xml.slice(0, 20000);
+  if (/<sign>\s*TAB\s*<\/sign>/.test(xml) || /<(part-name|instrument-name)>[^<]*(gitarre|guitar)/i.test(head)) return 'gitarre';
+  if (/<sign>\s*percussion\s*<\/sign>/.test(head) || /<(part-name|instrument-name)>[^<]*caj[oó]n/i.test(head)) return 'cajon';
+  return 'klavier';
+}
+
+// Alte Stufen 1–5 (Klavier, 5 = Original) auf Komplexität 1–10: jede Stufe wird eingestuft, die Reihenfolge bleibt
+// (jede Stufe mindestens eins über der vorigen). Ohne DOMParser (z. B. in Node) feste Werte 1, 3, 4, 5, 6.
+const FIXED = { 1: 1, 2: 3, 3: 4, 4: 5, 5: 6 };
+const estCache = new Map();
+function estimateXml(xml) {
+  if (!estCache.has(xml)) estCache.set(xml, estimateComplexity(parseMusicXML(xml)));
+  return estCache.get(xml);
+}
+export function migrateLevels(levels) {
+  const old = [...levels].sort((a, b) => a.level - b.level);
+  const top = old[old.length - 1]?.level;
+  let prev = 0;
+  return old.map(l => {
+    let c;
+    try { c = typeof DOMParser === 'undefined' ? FIXED[l.level] ?? l.level : estimateXml(l.musicxml); } catch { c = FIXED[l.level] ?? l.level; }
+    c = Math.min(10, Math.max(c, prev + 1));
+    prev = c;
+    return { ...l, oldLevel: l.level, level: c, kind: l.kind || (l.level === top && (top === 5 || /original/i.test(l.name)) ? 'original' : 'vereinfacht') };
+  });
+}
+
+// Lädt eine Stufe als spielbares Lied, optional transponiert. lv: Stufen-Objekt aus pkg.levels oder Komplexität (Klavier)
 const cache = new WeakMap();
 export function levelSong(pkg, levelNo, tr = { semis: 0, steps: 0 }) {
   if (!pkg.levels.length) return { ...normalizeSong(pkg.legacy), xml: null, level: null, levelName: '' };
-  const lv = pkg.levels.find(l => l.level === levelNo) || pkg.levels[pkg.levels.length - 1];
+  const lv = (typeof levelNo === 'object' && levelNo) || pkg.levels.find(l => l.level === levelNo) || pkg.levels[pkg.levels.length - 1];
   let byKey = cache.get(pkg); if (!byKey) cache.set(pkg, byKey = new Map());
   const oct = { r: tr.r || 0, l: tr.l || 0 };
-  const key = `${lv.level}|${tr.semis}|${tr.steps}|${oct.r}|${oct.l}`;
+  const key = `${instrumentOf(lv)}|${lv.level}|${tr.semis}|${tr.steps}|${oct.r}|${oct.l}`;
   if (!byKey.has(key)) {
     const xml = transposeMusicXML(lv.musicxml, tr.semis, tr.steps, oct);
     const s = parseMusicXML(xml);
     byKey.set(key, {
-      ...s, xml, level: lv.level, levelName: lv.name, description: lv.description,
+      ...s, xml, level: lv.level, levelName: lv.name, description: lv.description, instrument: instrumentOf(lv), kind: lv.kind || '',
       title: pkg.title || s.title, titleOriginal: pkg.titleOriginal || '', composer: pkg.composer || s.composer,
       source: pkg.source || '', bpm: pkg.bpm || s.bpm,
     });
@@ -126,14 +174,15 @@ export function levelSong(pkg, levelNo, tr = { semis: 0, steps: 0 }) {
 export function checkPackage(pkg, tr = { semis: 0, steps: 0 }) {
   const warnings = [];
   if (!pkg.levels.length) return warnings;
-  const songs = pkg.levels.map(l => levelSong(pkg, l.level, tr));
-  const ref = songs[songs.length - 1];
+  const songs = pkg.levels.map(l => levelSong(pkg, l, tr));
+  const ref = levelSong(pkg, originalLevel(pkg, packageInstruments(pkg)[0]), tr);
   for (const s of songs) {
-    if (s.measures !== ref.measures) warnings.push(`Stufe ${s.level} hat ${s.measures} statt ${ref.measures} Takte.`);
-    else if (Math.abs(songLength(s) - songLength(ref)) > ref.beatsPerMeasure) warnings.push(`Stufe ${s.level} ist anders lang als das Original.`);
+    const who = `${INSTRUMENTS[s.instrument]} Stufe ${s.level}`;
+    if (s.measures !== ref.measures) warnings.push(`${who} hat ${s.measures} statt ${ref.measures} Takte.`);
+    else if (Math.abs(songLength(s) - songLength(ref)) > ref.beatsPerMeasure) warnings.push(`${who} ist anders lang als das Original.`);
     const out = s.notes.filter(n => n.pitch < KEY_RANGE.lo || n.pitch > KEY_RANGE.hi);
-    if (out.length) warnings.push(`Stufe ${s.level}: ${out.length} Noten liegen außerhalb der 61 Tasten (z. B. ${noteName(out[0].pitch)}).`);
-    if (!s.notes.length) warnings.push(`Stufe ${s.level} enthält keine Noten.`);
+    if (out.length && s.instrument === 'klavier') warnings.push(`${who}: ${out.length} Noten liegen außerhalb der 61 Tasten (z. B. ${noteName(out[0].pitch)}).`);
+    if (!s.notes.length) warnings.push(`${who} enthält keine Noten.`);
   }
   return warnings;
 }

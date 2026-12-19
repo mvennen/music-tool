@@ -91,6 +91,9 @@ function withVersions(e) {
   return { ...e, versions: [{ id: 1, pkg: e.pkg, added: e.added }], active: 1 };
 }
 
+// Gleicher Inhalt = gleiche Noten in allen Stufen (egal ob alte Stufen 1–5 oder Komplexität 1–10, JSON oder Liedpaket)
+export const sameContent = p => (p?.levels?.length ? p.levels.map(l => (l.instrument || 'klavier') + ':' + l.musicxml).sort().join('\u0000') : JSON.stringify(p));
+
 export const library = {
   async all() {
     const list = await tx(await db(), 'readonly', st => st.getAll());
@@ -103,8 +106,8 @@ export const library = {
     const d = await db();
     const old = withVersions(await tx(d, 'readonly', st => st.get(pkg.title)));
     const now = new Date().toISOString();
-    const json = JSON.stringify(pkg);
-    const same = old?.versions.find(v => JSON.stringify(v.pkg) === json);
+    const json = sameContent(pkg);
+    const same = old?.versions.find(v => sameContent(v.pkg) === json);
     const versions = old ? [...old.versions] : [];
     let v = same;
     if (!v) { v = { id: versions.reduce((m, x) => Math.max(m, x.id), 0) + 1, pkg, added: now }; versions.push(v); }
@@ -208,7 +211,7 @@ export async function importAll(data) {
     const versions = [...here.versions];
     let next = versions.reduce((m, x) => Math.max(m, x.id), 0) + 1;
     // gleicher Inhalt = gleiche Stufen (Noten), egal ob aus JSON oder Liedpaket gelesen
-    const same = p => (p?.levels?.length ? p.levels.map(l => l.level + ':' + l.musicxml).join('\u0000') : JSON.stringify(p));
+    const same = sameContent;
     for (const v of inc.versions) {
       const json = same(v.pkg);
       if (versions.some(x => same(x.pkg) === json)) continue;

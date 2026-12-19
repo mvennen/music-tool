@@ -18,7 +18,7 @@ export function normalizeSong(raw) {
     measures: raw.measures || 0,
     keys: raw.keys || [],
     chords: raw.chords || [], // Akkordsymbole: [{t, dur, name, pitches}]
-    notes: (raw.notes || []).map(n => ({ t: +n.t, dur: +n.dur || 1, pitch: +n.pitch, hand: n.hand === 'L' ? 'L' : 'R', ...(n.finger ? { finger: +n.finger } : {}) }))
+    notes: (raw.notes || []).map(n => ({ t: +n.t, dur: +n.dur || 1, pitch: +n.pitch, hand: n.hand === 'L' ? 'L' : 'R', ...(n.finger ? { finger: +n.finger } : {}), ...(n.string ? { string: +n.string, fret: +n.fret } : {}) }))
       .sort((a, b) => a.t - b.t || a.pitch - b.pitch),
   };
   return song;
@@ -89,10 +89,13 @@ export function parseMusicXML(text) {
   const addTempo = (t, v) => { if (!v || tempos.some(x => Math.abs(x.t - t) < 1e-6)) return; tempos.push({ t, bpm: v }); };
   const keys = []; // Tonarten: {t, fifths, mode}
   const open = new Map(); // gebundene Noten: pitch -> Note
+  const tabPos = new Map(); // 'Zeit|Ton' -> {string, fret} aus der Tabulatur
 
   let measureEnd = 0;
   parts.forEach((part, partIndex) => {
     let divisions = 1, measureStart = 0, measureLen = 4;
+    let transp = 0; // Gitarre & Co.: klingt anders als notiert (<transpose>)
+    const tabStaves = new Set(); // Tabulatur-Systeme doppeln die Noten, nur das Notensystem zählt
     const partMeasures = part.querySelectorAll(':scope > measure');
     if (partIndex === 0) measures = partMeasures.length;
     for (const measure of partMeasures) {
@@ -101,6 +104,8 @@ export function parseMusicXML(text) {
         const tag = el.tagName;
         if (tag === 'attributes') {
           const d = q(el, 'divisions'); if (d) divisions = +d;
+          for (const c of el.querySelectorAll('clef')) { const n = +(c.getAttribute('number') || 1); if (q(c, 'sign') === 'TAB') tabStaves.add(n); else tabStaves.delete(n); }
+          if (el.querySelector('transpose')) transp = +(q(el, 'transpose > chromatic') || 0) + 12 * +(q(el, 'transpose > octave-change') || 0);
           const beats = q(el, 'time > beats'), type = q(el, 'time > beat-type');
           if (beats && type) { measureLen = +beats * 4 / +type; beatsPerMeasure = measureLen; }
           const fifths = q(el, 'key > fifths');
@@ -138,9 +143,15 @@ export function parseMusicXML(text) {
           if (el.querySelector('rest')) continue;
           const step = q(el, 'pitch > step'), oct = q(el, 'pitch > octave');
           if (!step || oct == null) continue;
-          const pitch = 12 * (+oct + 1) + STEP[step] + Math.round(+(q(el, 'pitch > alter') || 0));
           const staff = +(q(el, 'staff') || 1);
-          const hand = parts.length > 1 ? (partIndex === 0 ? 'R' : 'L') : (staff >= 2 ? 'L' : 'R');
+          const pitch = 12 * (+oct + 1) + STEP[step] + Math.round(+(q(el, 'pitch > alter') || 0)) + transp;
+          if (tabStaves.has(staff)) { // nur Saite und Bund merken, die Note selbst steht im Notensystem
+            const ts = q(el, 'notations > technical > string'), tf = q(el, 'notations > technical > fret');
+            if (ts && tf != null) tabPos.set((measureStart + start).toFixed(4) + '|' + pitch, { string: +ts, fret: +tf });
+            continue;
+          }
+          const notStaves = staff - [...tabStaves].filter(n => n < staff).length; // Systemnummer ohne Tab-Systeme
+          const hand = parts.length > 1 ? (partIndex === 0 ? 'R' : 'L') : (notStaves >= 2 ? 'L' : 'R');
           const t = measureStart + start;
           const ties = [...el.querySelectorAll('tie')].map(x => x.getAttribute('type'));
           if (ties.includes('stop') && open.has(pitch)) {
@@ -150,7 +161,8 @@ export function parseMusicXML(text) {
             continue;
           }
           const fing = q(el, 'notations > technical > fingering');
-          const note = { t, dur, pitch, hand, ...(fing && /^[1-5]$/.test(fing) ? { finger: +fing } : {}) };
+          const str = q(el, 'notations > technical > string'), fret = q(el, 'notations > technical > fret');
+          const note = { t, dur, pitch, hand, ...(fing && /^[1-5]$/.test(fing) ? { finger: +fing } : {}), ...(str && fret != null ? { string: +str, fret: +fret } : {}) };
           notes.push(note);
           if (ties.includes('start')) open.set(pitch, note);
         }
@@ -159,6 +171,7 @@ export function parseMusicXML(text) {
     }
     measureEnd = Math.max(measureEnd, measureStart);
   });
+  for (const n of notes) if (!n.string) { const p = tabPos.get(n.t.toFixed(4) + '|' + n.pitch); if (p) Object.assign(n, p); }
   if (!keys.length) keys.push({ t: 0, fifths: 0, mode: 'major' });
   tempos.sort((a, b) => a.t - b.t);
   if (tempos.length && tempos[0].t > 1e-6) tempos.unshift({ t: 0, bpm: tempos[0].bpm });
@@ -191,7 +204,7 @@ function chordOf(el) {
   const bass = bassStep ? (STEP[bassStep] + Math.round(+(q('bass > bass-alter') || 0)) + 12) % 12 : root;
   pitches.unshift(43 + ((bass - 43) % 12 + 12) % 12); // Grundton bzw. Basston darunter (G2 bis Fis3)
   const name = NOTE_NAMES[root] + (kindEl?.getAttribute('text') || '') + (bassStep ? '/' + NOTE_NAMES[bass] : '');
-  return { name, pitches };
+  return { name, pitches, root, kind, ...(bassStep ? { bass } : {}) };
 }
 
 export const NOTE_NAMES = ['C', 'Cis', 'D', 'Dis', 'E', 'F', 'Fis', 'G', 'Gis', 'A', 'B', 'H'];

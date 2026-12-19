@@ -52,6 +52,9 @@ export class SheetView {
     if (!xml) { this.osmd?.clear(); return; }
     this.#create();
     let shown = xml; this.shiftL = 0;
+    // Gitarre & Co. klingen anders als notiert (<transpose>): Notenköpfe stehen um so viel höher als die gespielten Töne
+    const tp = xml.match(/<transpose>([\s\S]*?)<\/transpose>/)?.[1] || '';
+    this.shift = +(tp.match(/<chromatic>(-?\d+)/)?.[1] || 0) + 12 * +(tp.match(/<octave-change>(-?\d+)/)?.[1] || 0);
     if (this.layout !== 'staves') ({ xml: shown, shiftL: this.shiftL } = combineXml(xml, { compact: this.layout === 'compact' }));
     await this.osmd.load(shown);
     if (this.key !== key) return; // inzwischen ein anderes Lied oder eine andere Darstellung
@@ -78,10 +81,11 @@ export class SheetView {
       for (const se of m.staffEntries) for (const ve of se.graphicalVoiceEntries) for (const gn of ve.notes) {
         const n = gn.sourceNote;
         if (!n || n.isRest()) continue;
+        if (m.ParentStaff?.isTab) continue; // Tabulatur: Ziffern bleiben schwarz, gespielt wird nach dem Notensystem
         const left = this.layout === 'staves' ? m.ParentStaff?.idInMusicSheet > 0 : (n.ParentVoiceEntry?.ParentVoice?.VoiceId || 1) >= 5;
         this.handOf.set(gn, left ? 'L' : 'R');
         const t = +(n.getAbsoluteTimestamp().RealValue * 4).toFixed(4);
-        const key = t + '|' + (n.halfTone + 12 - (left ? this.shiftL : 0));
+        const key = t + '|' + (n.halfTone + 12 + (this.shift || 0) - (left ? this.shiftL : 0));
         if (!this.byTime.has(key)) this.byTime.set(key, []);
         this.byTime.get(key).push(gn);
         const el = gn.getSVGGElement?.();

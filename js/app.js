@@ -3,11 +3,13 @@ import { settings, progress, library, accuracy, songPrefs, bookShelf, exportAll,
 import { measureOf, songLength, velocityAt } from './song.js';
 import { Player } from './player.js';
 import { RollView } from './view.js';
+import { FretboardView } from './fretboard.js';
+import { MicListener } from './miclisten.js';
 import { SheetView } from './sheet.js';
 import { addFingering } from './fingering.js';
 import { handPositions, positionsAt, jumpSpots } from './handpos.js';
 import { noteName } from './song.js';
-import { toPackage, levelSong, checkPackage, KEY_RANGE, readSongFile, songContainer, fileNameFor } from './songfile.js';
+import { toPackage, levelSong, checkPackage, KEY_RANGE, readSongFile, songContainer, fileNameFor, INSTRUMENTS, instrumentOf, packageInstruments, instrumentLevels, originalLevel } from './songfile.js';
 import { previewPng } from './preview.js';
 import { readZip, writeZip, isZip, text as zipText } from './zip.js';
 import { isBook, readBook, bookZip, bookFileName } from './bookfile.js';
@@ -19,6 +21,8 @@ const $ = id => document.getElementById(id);
 const midi = new Midi();
 const player = new Player();
 const view = new RollView($('roll'));
+const fretboard = new FretboardView($('guitar'));
+const mic = new MicListener(player);
 const sheet = new SheetView($('sheet'));
 const link = new Link(); // Anzeige auf iPad/iPhone
 let lastPosSig = null, lastPosAt = 0;
@@ -30,18 +34,17 @@ document.querySelectorAll('[data-mode]').forEach(x => x.classList.toggle('on', x
 document.querySelectorAll('[data-hands]').forEach(x => x.classList.toggle('on', x.dataset.hands === cfg.hands));
 
 // ---------- Lied laden ----------
-// pkg: Lied-Paket mit Stufen (songfile.js); levelIdx: Index in pkg.levels; keyIdx: Index in keyOpts;
-// regOpts/regIdx: Lagen (Oktaven pro Hand), passend zur gewählten Tonart
-let pkg = null, levelIdx = 0, keyOpts = [], keyIdx = 0, regOpts = [], regIdx = 0, pkgSongs = [];
+// pkg: Lied-Paket mit Stufen (songfile.js); inst: gewähltes Instrument; levelIdx: Index in lvls() (Stufen dieses
+// Instruments, leichteste zuerst); keyIdx: Index in keyOpts; regOpts/regIdx: Lagen (Oktaven pro Hand), passend zur Tonart
+let pkg = null, inst = 'klavier', levelIdx = 0, keyOpts = [], keyIdx = 0, regOpts = [], regIdx = 0, pkgSongs = [];
+const lvls = () => (pkg ? instrumentLevels(pkg, inst) : []);
 
-function openPackage(p) {
+function openPackage(p, want = {}) {
   pkg = p;
-  const prefs = songPrefs.get(pkg.title) || {};
-  pkgSongs = pkg.levels.map(l => levelSong(pkg, l.level));
-  keyOpts = pkgSongs.length ? keyOptions(pkgSongs, KEY_RANGE) : [];
-  keyIdx = Math.max(0, keyOpts.findIndex(o => o.semis === prefs.semis && o.steps === prefs.steps));
-  fillRegisters(prefs);
-  levelIdx = Math.max(0, pkg.levels.findIndex(l => l.level === prefs.level)); // ohne Vorgabe: leichteste Stufe
+  const prefs = { ...(songPrefs.get(pkg.title) || {}), ...want };
+  const insts = packageInstruments(pkg);
+  inst = insts.includes(prefs.inst) ? prefs.inst : insts[0] || 'klavier';
+  loadInstrument(prefs);
   cfg = settings.set({ lastSong: pkg.title });
   fillLevelControls();
   showLevel(false);
@@ -149,8 +152,35 @@ function prevMark() {
 $('markBtn').onclick = toggleMark;
 $('markSel').onchange = e => { if (e.target.value !== '') gotoMeasure(+e.target.value); e.target.value = ''; e.target.blur(); };
 
+// Stufen, Tonarten und Lagen für das gewählte Instrument; prefs.level: gespeicherte Komplexität
+// (ältere Einstellungen speichern die alte Stufe 1–5, die steht in oldLevel)
+function loadInstrument(prefs = {}) {
+  const list = lvls();
+  pkgSongs = list.map(l => levelSong(pkg, l));
+  keyOpts = pkgSongs.length ? keyOptions(pkgSongs, KEY_RANGE) : [];
+  keyIdx = Math.max(0, keyOpts.findIndex(o => o.semis === prefs.semis && o.steps === prefs.steps));
+  fillRegisters(prefs);
+  const same = prefs.inst ? prefs.inst === inst : inst === 'klavier';
+  levelIdx = !same ? 0 : Math.max(0, list.findIndex(l => (prefs.scale === 10 ? l.level === prefs.level : l.oldLevel === prefs.level))); // ohne Vorgabe: leichteste Stufe
+}
+function fillInstruments() {
+  const insts = pkg ? packageInstruments(pkg) : [];
+  $('instBox').hidden = insts.length < 2;
+  $('instSeg').innerHTML = insts.map(k => `<button data-inst="${k}" class="${k === inst ? 'on' : ''}">${INSTRUMENTS[k]}</button>`).join('');
+}
+$('instSeg').onclick = e => {
+  const k = e.target.closest('[data-inst]')?.dataset.inst;
+  if (!k || !pkg || k === inst) return;
+  inst = k;
+  songPrefs.set(pkg.title, { inst });
+  loadInstrument(songPrefs.get(pkg.title) || {});
+  fillLevelControls();
+  showLevel(true);
+};
+
 function fillLevelControls() {
-  const n = pkg.levels.length;
+  fillInstruments();
+  const n = lvls().length;
   $('levelBox').hidden = n < 2;
   $('level').max = Math.max(0, n - 1); $('level').value = levelIdx;
   $('keyBox').hidden = keyOpts.length < 2;
@@ -180,26 +210,32 @@ function fillRegisterSelect() {
   $('regSel').value = regIdx;
 }
 function currentTransform() {
+  if (inst === 'gitarre') return { semis: 0, steps: 0, r: 0, l: 0 }; // Griffe und Tabulatur gelten nur in der notierten Tonart
   const k = keyOpts[keyIdx] || { semis: 0, steps: 0 }, g = regOpts[regIdx] || { r: 0, l: 0 };
   return { semis: k.semis, steps: k.steps, r: g.r, l: g.l };
 }
 
 // Zeigt die gewählte Stufe in der gewählten Tonart. keepPlace: im selben Takt bleiben.
 function showLevel(keepPlace) {
-  const lv = pkg.levels[levelIdx];
+  const lv = lvls()[levelIdx];
   const tr = currentTransform();
   const measure = keepPlace && player.song ? measureOf(player.song, player.pos) : 0;
-  const song = levelSong(pkg, lv?.level, tr);
+  const song = levelSong(pkg, lv, tr);
   addFingering(song, { span: cfg.handSpan });
   song.handPos = handPositions(song, { span: cfg.handSpan });
   player.jumps = jumpSpots(song.handPos);
   player.target = (songPrefs.get(pkg.title) || {}).target || null;
   player.load(song);
+  document.body.classList.toggle('guitar', song.instrument === 'gitarre');
+  // Nur eine Stimme (z. B. Gitarre solo): Links/Beide/Rechts ausblenden und alles spielen
+  const oneVoice = !song.notes.some(n => n.hand === 'L');
+  document.querySelector('.seg.hands').hidden = oneVoice;
+  if (oneVoice && !player.hands.includes('R')) document.querySelector('[data-hands=RL]')?.click();
   if (measure) player.seek(measure * song.beatsPerMeasure);
   runStart = Date.now();
   $('songTitle').textContent = song.title;
   $('songSub').textContent = [song.titleOriginal, song.composer].filter(Boolean).join(' · ') || ' ';
-  $('levelName').textContent = lv ? `${lv.level} · ${lv.name}` : '–';
+  $('levelName').textContent = lv ? `${lv.level} · ${lv.name}${lv.kind === 'original' && !/original/i.test(lv.name) ? ' (Original)' : ''}` : '–';
   $('level').title = lv?.description || '';
   const warn = checkPackage(pkg, tr);
   $('songWarn').hidden = !warn.length; $('songWarn').textContent = warn.join(' ');
@@ -214,11 +250,12 @@ function showLevel(keepPlace) {
 }
 
 function setLevel(i) {
-  if (!pkg || !pkg.levels.length) return;
-  i = Math.max(0, Math.min(pkg.levels.length - 1, i));
+  const list = lvls();
+  if (!pkg || !list.length) return;
+  i = Math.max(0, Math.min(list.length - 1, i));
   if (i === levelIdx) return;
   levelIdx = i; $('level').value = i;
-  songPrefs.set(pkg.title, { level: pkg.levels[i].level });
+  songPrefs.set(pkg.title, { inst, level: list[i].level, scale: 10 });
   showLevel(true);
 }
 $('level').oninput = e => setLevel(+e.target.value);
@@ -275,7 +312,7 @@ $('file').onchange = $('file2').onchange = async e => {
       if (isBook(files)) { e.target.value = ''; await importBook(files, msg => { $('songSub').textContent = msg; }); return; }
     }
     const p = await readSongFile(f.name, bytes);
-    if (p.levels.length) levelSong(p, p.levels[0].level); // prüft, ob die Datei lesbar ist
+    if (p.levels.length) levelSong(p, p.levels[0]); // prüft, ob die Datei lesbar ist
     openPackage(p);
     const r = await library.put(p);
     if (r.count > 1) $('songSub').textContent += ` · ${r.isNew ? 'neue ' : ''}Version ${r.version} von ${r.count} (in „Meine Lieder“ wählbar)`;
@@ -292,6 +329,16 @@ async function connectMidi() {
   }
 }
 $('connect').onclick = connectMidi;
+// Mikrofon/Audio-Interface als Eingabe (Gitarre, akustische Instrumente)
+$('micBtn').onclick = async () => {
+  const b = $('micBtn');
+  try {
+    if (mic.running) await mic.stop(); else await mic.start();
+  } catch (err) { alert('Mikrofon nicht verfügbar: ' + err.message); }
+  b.setAttribute('aria-pressed', String(mic.running));
+  b.classList.toggle('on', mic.running);
+  b.querySelector('span').textContent = mic.running ? 'Mikrofon an' : 'Mikrofon';
+};
 // Zurück am Rechner (Fenster wieder sichtbar): Keyboard neu einrichten, falls es inzwischen im Standby war
 document.addEventListener('visibilitychange', () => { if (!document.hidden) midi.resync('Fenster wieder sichtbar'); });
 window.__midi = midi; window.__player = player; // Fehlersuche in der Konsole: __midi.diag
@@ -564,7 +611,8 @@ function syncHandScreens() {
 addEventListener('pagehide', () => { midi.clearKeyLeds(); midi.setLightGuide(false); for (let i = 0; i < 16; i++) midi.rgbLed(PAD_LED + i, [0, 0, 0]); });
 
 (function loop() {
-  view.draw(player);
+  if (document.body.classList.contains('guitar')) fretboard.draw(player, player.song, mic.heard);
+  else view.draw(player);
   if (player.song) sheet.update(player.pos, player.expected, player.held);
   sendPos();
   if (learnClock) syncLeds(); // LEDs folgen der Begleitung (siehe learnClock)
@@ -613,7 +661,7 @@ function saveProgress() {
   if (!player.song) return;
   progress.add(player.song.title, {
     date: new Date().toISOString(), mode: player.mode, hands: player.hands.join(''),
-    level: player.song.level, key: [keyOpts[keyIdx]?.label, regIdx ? regOpts[regIdx]?.label : ''].filter(Boolean).join(', '),
+    level: player.song.level, instrument: player.song.instrument || "klavier", scale: 10, key: [keyOpts[keyIdx]?.label, regIdx ? regOpts[regIdx]?.label : ''].filter(Boolean).join(', '),
     drill: player.drill || undefined, tempo: player.tempo, seconds: Math.round((Date.now() - runStart) / 1000), ...player.stats,
   });
   player.stats = { hits: 0, misses: 0, wrong: 0, jumps: 0, jumpsClean: 0 };
@@ -656,8 +704,9 @@ function songStats(p) {
   if (statsCache.has(p)) return statsCache.get(p);
   let st = null;
   try {
-    const top = p.levels?.length ? levelSong(p, p.levels[p.levels.length - 1].level) : levelSong(p);
-    const easy = p.levels?.length ? levelSong(p, p.levels[0].level) : null;
+    const first = p.levels?.length ? packageInstruments(p)[0] : null;
+    const top = first ? levelSong(p, originalLevel(p, first)) : levelSong(p);
+    const easy = first ? levelSong(p, instrumentLevels(p, first)[0]) : null;
     const beats = songLength(top);
     st = {
       measures: top.measures || Math.ceil(beats / top.beatsPerMeasure),
@@ -672,60 +721,253 @@ function songStats(p) {
 }
 const fmtMin = m => { const s = Math.round(m * 60); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} min`; };
 
-// Meine Lieder, nach Büchern gruppiert, mit Details
-let shelf = [];
+// ---------- Bibliothek: Bücher links, Lieder in der Mitte, Infos rechts ----------
+// lib: Zustand der Ansicht (Auswahl, Suche, Filter), die Auswahl bleibt in den Einstellungen
+const LIB_SPECIAL = { all: 'Alle Lieder', recent: 'Zuletzt geübt', fav: 'Favoriten', none: 'Ohne Buch' };
+let shelf = [], libData = null;
+const lib = { book: cfg.libBook || 'all', song: null, q: '', inst: cfg.libInst || '', max: 10, bookSort: cfg.libBookSort || 'name', songSort: cfg.libSongSort || 'book', pick: null };
+const norm = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss');
 const bookOptions = cur => `<option value="">Kein Buch</option>` + shelf.map(b => `<option value="${esc(b.name)}"${b.name === cur ? ' selected' : ''}>${esc(b.name)}</option>`).join('') + `<option value="__new__">+ Neues Buch …</option>`;
-async function renderSongs() {
+// Farbe für erzeugte Cover aus dem Namen
+const hue = s => [...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+const genCover = (name, cls = '') => `<span class="gcover ${cls}" style="--h:${hue(name)}" aria-hidden="true"><b>${esc(String(name).split(/[\s–-]+/).filter(w => w.length > 2).slice(0, 2).join('\n'))}</b></span>`;
+const coverHtml = (b, cls = '') => (b?.cover ? `<img class="gcover ${cls}" src="${b.cover}" alt="">` : genCover(b?.name || '♪', cls));
+
+// Alles laden und je Lied die Kennzahlen für Filter, Suche und Anzeige vorbereiten
+async function loadLibrary() {
   const list = await library.all();
   shelf = await bookShelf.all();
   const runsAll = progress.all();
-  if (!list.length && !shelf.length) { $('songList').innerHTML = '<li class="mute">Noch keine Lieder gespeichert. Lade eins mit „Lied öffnen“, dann steht es hier.</li>'; return; }
-  // Im Buch in Buchreihenfolge (beim Einlesen eines Buchpakets gesetzt), sonst nach Seite, dann Titel
-  const inBook = name => list.filter(e => e.book === name)
-    .sort((a, b) => (a.bookOrder ?? a.pkg?.page ?? 1e9) - (b.bookOrder ?? b.pkg?.page ?? 1e9) || a.title.localeCompare(b.title, 'de'));
-  const groups = [...shelf.map(b => [b, inBook(b.name)]), [null, list.filter(e => !e.book || !shelf.some(b => b.name === e.book))]]
-    .filter(([b, l]) => b || l.length);
-  $('songList').innerHTML = groups.map(([book, items]) => (book
-    ? `<li class="book">${book.cover ? `<img class="cover" src="${book.cover}" alt="">` : '<span class="cover none">📖</span>'}<div><b>${esc(book.name)}</b><span class="mute">${items.length} ${items.length === 1 ? 'Lied' : 'Lieder'}${book.info ? ' · ' + esc(book.info.split('\n')[0]) : ''}</span></div><button data-editbook="${esc(book.name)}">Buch bearbeiten</button></li>`
-    : `<li class="book"><span class="cover none"></span><div><b>Ohne Buch</b><span class="mute">${items.length} ${items.length === 1 ? 'Lied' : 'Lieder'}</span></div></li>`)
-    + (items.length ? '' : '<li class="mute">Noch keine Lieder in diesem Buch. Wähle bei einem Lied unten dieses Buch aus.</li>')
-    + items.map(e => {
-    const p = e.pkg;
-    const sub = [e.book && p.page ? `S. ${p.page}` : '', p.titleOriginal, p.composer].filter(Boolean).join(' · ');
-    const st = songStats(p);
+  const songs = list.map(e => {
+    const p = toPackage(e.pkg);
     const runs = runsAll[e.title] || [];
+    const lv = {};
+    for (const l of p.levels) (lv[instrumentOf(l)] ||= []).push(l);
+    const orig = Object.fromEntries(Object.keys(lv).map(k => [k, originalLevel(p, k)?.level]));
+    const doneRuns = runs.filter(r => accuracy(r) >= 90 && r.scale === 10);
+    const done = new Set(doneRuns.map(r => (r.instrument || 'klavier') + ':' + r.level));
     const best = runs.reduce((m, r) => Math.max(m, accuracy(r)), 0);
-    const practice = runs.reduce((m, r) => m + (r.seconds || 0), 0);
-    const last = runs.length ? new Date(runs[runs.length - 1].date).toLocaleDateString('de-DE') : null;
-    const cur = pkg?.title === e.title ? ' · gerade offen' : '';
-    const details = [
-      st ? `${st.measures} Takte · etwa ${fmtMin(st.minutes)} bei ${st.bpm} BPM` : null,
-      st ? `${st.notes} Noten im Original (rechts ${st.right}, links ${st.left})${st.easyNotes !== null ? ` · Stufe 1: ${st.easyNotes}` : ''}` : null,
-      p.levels?.length ? `${p.levels.length} Stufen` : 'ohne Stufen',
-      `${runs.length}× gespielt${runs.length ? ` · beste Trefferquote ${best} % · zuletzt ${last} · geübt ${Math.round(practice / 60)} min` : ''}`,
-      `${(e.marks || []).length} Marken · gespeichert am ${new Date(e.added).toLocaleDateString('de-DE')}`,
-      p.source ? `Quelle: ${p.source}` : null,
-      ...(p.info ? p.info.split('\n') : []),
-    ].filter(Boolean).map(esc).join('<br>')
-      + (p.lyrics?.length ? '<br><b>Weitere Strophen</b><br>' + p.lyrics.map(esc).join('<br>') : '');
-    const vers = e.versions.length > 1 ? ` · Version ${e.active} von ${e.versions.length}` : '';
-    const vlist = '<ul class="versions">' + e.versions.map(v => `<li${v.id === e.active ? ' class="on"' : ''}><span>Version ${v.id} · ${new Date(v.added).toLocaleDateString('de-DE')}`
-      + ` · ${v.pkg.levels?.length || 0} Stufen${v.pkg.source ? ' · ' + esc(v.pkg.source) : ''}${v.note ? ' · ' + esc(v.note) : ''}</span>`
-      + (v.id === e.active ? '<b>aktiv</b>' : `<button class="small" data-act="${esc(e.title)}" data-ver="${v.id}">Aktiv setzen</button><button class="small" data-delver="${esc(e.title)}" data-ver="${v.id}">Löschen</button>`)
-      + '</li>').join('') + '</ul>';
-    return `<li><div><b>${esc(e.title)}</b><span class="mute">${sub ? esc(sub) + '<br>' : ''}${runs.length}× gespielt${vers}${cur}</span>`
-      + `<details><summary>Details und Versionen</summary><span class="mute">${details}</span>${vlist}</details></div>`
-      + `<div class="row"><select data-book="${esc(e.title)}" title="Buch">${bookOptions(e.book || '')}</select><button data-open="${esc(e.title)}" class="pri">Öffnen</button><button data-dl="${esc(e.title)}" title="Als Liedpaket (.mxl) mit allen Stufen, Bildern und Vorschaubild; MuseScore öffnet das Original">Herunterladen</button><button data-del="${esc(e.title)}">Löschen</button></div></li>`;
-  }).join('')).join('');
+    const last = runs.length ? runs[runs.length - 1].date : null;
+    const hay = norm([e.title, p.titleOriginal, p.composer, p.lyricist, p.origin, p.info, ...(p.lyrics || []), e.book, ...(p.tags || [])].join(' '));
+    return { e, p, runs, lv, orig, done, best, last, hay, cx: Math.min(...Object.values(orig).filter(Boolean), 10) };
+  });
+  const books = shelf.map(b => {
+    const s = songs.filter(x => x.e.book === b.name);
+    const ranges = {};
+    for (const x of s) for (const [k, ls] of Object.entries(x.lv)) {
+      const r = ranges[k] ||= [10, 1, []];
+      r[0] = Math.min(r[0], ...ls.map(l => l.level)); r[1] = Math.max(r[1], ...ls.map(l => l.level));
+      if (x.orig[k]) r[2].push(x.orig[k]);
+    }
+    const origs = s.map(x => x.cx).sort((a, c) => a - c);
+    const last = s.map(x => x.last).filter(Boolean).sort().pop() || '';
+    return { ...b, songs: s, ranges, cx: origs.length ? origs[Math.floor(origs.length / 2)] : 0, last,
+      progress: s.length ? s.filter(x => x.best >= 90).length / s.length : 0 };
+  });
+  libData = { songs, books };
 }
-$('songList').onchange = async e => {
+
+const instChips = ranges => Object.keys(INSTRUMENTS).filter(k => ranges[k]).map(k =>
+  `<span class="ichip i-${k}">${INSTRUMENTS[k]} ${ranges[k][0] === ranges[k][1] ? ranges[k][0] : ranges[k][0] + '–' + ranges[k][1]}</span>`).join('');
+
+function libFilter(x) {
+  if (lib.inst && !x.lv[lib.inst]) return false;
+  if (lib.max < 10 && !(lib.inst ? (x.lv[lib.inst] || []) : x.p.levels).some(l => l.level <= lib.max)) return false;
+  if (lib.q) { const words = norm(lib.q).split(/\s+/).filter(Boolean); if (!words.every(w => x.hay.includes(w))) return false; }
+  return true;
+}
+function libSongs() {
+  const all = libData.songs.filter(libFilter);
+  const searching = !!lib.q.trim();
+  let list = searching || lib.book === 'all' ? all
+    : lib.book === 'recent' ? all.filter(x => x.last)
+    : lib.book === 'fav' ? all.filter(x => x.e.fav)
+    : lib.book === 'none' ? all.filter(x => !x.e.book || !shelf.some(b => b.name === x.e.book))
+    : all.filter(x => x.e.book === lib.book);
+  const bookOrder = x => x.e.bookOrder ?? x.p.page ?? 1e9;
+  const by = {
+    book: (a, b) => (searching || lib.book in LIB_SPECIAL ? (a.e.book || '\uffff').localeCompare(b.e.book || '\uffff', 'de') : 0) || bookOrder(a) - bookOrder(b) || a.e.title.localeCompare(b.e.title, 'de'),
+    title: (a, b) => a.e.title.localeCompare(b.e.title, 'de'),
+    cx: (a, b) => a.cx - b.cx || a.e.title.localeCompare(b.e.title, 'de'),
+    recent: (a, b) => (b.last || '').localeCompare(a.last || ''),
+    best: (a, b) => b.best - a.best,
+  };
+  return [...list].sort(lib.book === 'recent' && lib.songSort === 'book' ? by.recent : by[lib.songSort] || by.book);
+}
+
+// Suchtreffer markieren (ohne Rücksicht auf Akzente: Position im normalisierten Text, gleiche Länge vorausgesetzt)
+function mark(text) {
+  const t = String(text || '');
+  const words = norm(lib.q).split(/\s+/).filter(Boolean);
+  if (!words.length) return esc(t);
+  const hits = [];
+  // Zeichenweise normalisieren, damit Positionen passen (ß bleibt ß)
+  const n = t.split('').map(c => { const m = norm(c); return m.length === 1 ? m : c; }).join('');
+  for (const w of words) for (let i = n.indexOf(w); i >= 0; i = n.indexOf(w, i + 1)) hits.push([i, i + w.length]);
+  if (!hits.length) return esc(t);
+  hits.sort((a, b) => a[0] - b[0]);
+  let out = '', pos = 0;
+  for (const [a, b] of hits) { if (a < pos) continue; out += esc(t.slice(pos, a)) + '<mark>' + esc(t.slice(a, b)) + '</mark>'; pos = b; }
+  return out + esc(t.slice(pos));
+}
+
+function renderBooks() {
+  const sorted = [...libData.books].filter(b => !lib.inst || b.ranges[lib.inst]).sort({
+    name: (a, b) => a.name.localeCompare(b.name, 'de'),
+    cx: (a, b) => a.cx - b.cx || a.name.localeCompare(b.name, 'de'),
+    recent: (a, b) => b.last.localeCompare(a.last) || a.name.localeCompare(b.name, 'de'),
+    progress: (a, b) => b.progress - a.progress,
+  }[lib.bookSort]);
+  const count = k => libData.songs.filter(libFilter).filter(x => k === 'all' || (k === 'recent' ? x.last : k === 'fav' ? x.e.fav : !x.e.book || !shelf.some(b => b.name === x.e.book))).length;
+  const sel = lib.q.trim() ? '' : lib.book;
+  $('bookList').innerHTML = Object.entries(LIB_SPECIAL).map(([k, label]) =>
+    `<li><button class="shelf${sel === k ? ' on' : ''}" data-shelf="${k}"><span>${label}</span><span class="mute">${count(k)}</span></button></li>`).join('')
+    + '<li class="sep" aria-hidden="true"></li>'
+    + sorted.map(b => `<li><button class="bk${sel === b.name ? ' on' : ''}" data-shelf="${esc(b.name)}">${coverHtml(b)}
+      <span class="bkt"><b>${esc(b.name)}</b><span class="mute">${b.songs.length} ${b.songs.length === 1 ? 'Lied' : 'Lieder'}${b.meta?.year ? ' · ' + esc(b.meta.year) : ''}</span>
+      <span class="chips">${instChips(b.ranges)}</span>
+      <span class="prog" title="${Math.round(b.progress * 100)} % der Lieder mit mindestens 90 % gespielt"><i style="width:${Math.round(b.progress * 100)}%"></i></span></span></button></li>`).join('')
+    || '';
+}
+
+// Punktreihe 1–10 je Instrument: vorhandene Stufen gefüllt, Original mit Ring, geschafft (90 %) hell
+function dots(x) {
+  return Object.keys(INSTRUMENTS).filter(k => x.lv[k]).map(k => {
+    const have = new Set(x.lv[k].map(l => l.level));
+    return `<span class="lane i-${k}" title="${INSTRUMENTS[k]}: Stufen ${[...have].join(', ')}${x.orig[k] ? ', Original ' + x.orig[k] : ''}"><b>${INSTRUMENTS[k][0]}</b>`
+      + Array.from({ length: 10 }, (_, i) => `<i class="${have.has(i + 1) ? 'has' : ''}${x.orig[k] === i + 1 ? ' org' : ''}${x.done.has(k + ':' + (i + 1)) ? ' done' : ''}"></i>`).join('') + '</span>';
+  }).join('');
+}
+
+function renderSongList() {
+  const list = libSongs();
+  const searching = !!lib.q.trim();
+  $('libTitle').textContent = searching ? `Suche „${lib.q.trim()}“` : LIB_SPECIAL[lib.book] || lib.book;
+  $('libCount').textContent = `${list.length} ${list.length === 1 ? 'Lied' : 'Lieder'}${searching ? ' in allen Büchern' : ''}`;
+  let prev = null;
+  $('songList').innerHTML = list.map(x => {
+    const head = (searching || lib.book in LIB_SPECIAL) && lib.songSort === 'book' && x.e.book !== prev ? `<li class="grp">${esc(x.e.book || 'Ohne Buch')}</li>` : '';
+    prev = x.e.book;
+    const no = x.e.book ? x.p.page ? 'S. ' + x.p.page : x.e.bookOrder ?? '' : '';
+    const sub = [x.p.titleOriginal, x.p.composer].filter(Boolean).join(' · ');
+    return head + `<li><button class="song${lib.song === x.e.title ? ' on' : ''}" data-song="${esc(x.e.title)}">
+      <span class="no">${esc(no)}</span>
+      <span class="st"><b>${mark(x.e.title)}${x.e.fav ? ' <span class="fav" title="Favorit">★</span>' : ''}${pkg?.title === x.e.title ? ' <span class="pill small">offen</span>' : ''}</b><span class="mute">${mark(sub)}</span></span>
+      <span class="dots">${dots(x)}</span>
+      <span class="best mute">${x.best ? `beste ${x.best} %` : 'neu'}</span></button></li>`;
+  }).join('') || `<li class="mute empty">${libData.songs.length ? 'Kein Lied passt zur Suche und den Filtern.' : 'Noch keine Lieder. Lade eins mit „Lied öffnen“ oder lies ein Buch ein.'}</li>`;
+}
+
+function renderInfo() {
+  const x = libData.songs.find(s => s.e.title === lib.song);
+  const box = $('libInfo');
+  if (!x) {
+    const b = libData.books.find(b => b.name === lib.book);
+    if (!b) { box.innerHTML = '<p class="mute">Wähle ein Lied, um Stufen, Erfolge und Versionen zu sehen.</p>'; return; }
+    box.innerHTML = `${coverHtml(b, 'big')}<h3>${esc(b.name)}</h3><p class="mute pre">${esc(b.info || '')}</p>
+      <p class="chips">${instChips(b.ranges)}</p>
+      <dl><dt>Lieder</dt><dd>${b.songs.length}</dd><dt>Komplexität</dt><dd>${b.cx ? 'Original im Mittel ' + b.cx : '–'}</dd>
+      <dt>Geschafft</dt><dd>${Math.round(b.progress * 100)} % der Lieder mit mindestens 90 %</dd>${b.meta?.tags?.length ? `<dt>Stichwörter</dt><dd>${esc(b.meta.tags.join(', '))}</dd>` : ''}</dl>
+      <div class="row"><button data-editbook="${esc(b.name)}">Buch bearbeiten</button></div>`;
+    return;
+  }
+  const { e, p } = x;
+  const b = shelf.find(s => s.name === e.book);
+  const insts = Object.keys(INSTRUMENTS).filter(k => x.lv[k]);
+  if (!lib.pick || lib.pick.title !== e.title) {
+    const k = insts[0];
+    const pref = songPrefs.get(e.title) || {};
+    const ls = x.lv[k] || [];
+    const lvl = pref.scale === 10 && pref.inst === k && ls.some(l => l.level === pref.level) ? pref.level : (ls[0]?.level ?? null);
+    lib.pick = { title: e.title, inst: pref.scale === 10 && x.lv[pref.inst] ? pref.inst : k, level: lvl };
+    if (!x.lv[lib.pick.inst]?.some(l => l.level === lib.pick.level)) lib.pick.level = x.lv[lib.pick.inst]?.[0]?.level ?? null;
+  }
+  const st = songStats(p);
+  const practice = x.runs.reduce((m, r) => m + (r.seconds || 0), 0);
+  const arr = insts.map(k => `<div class="arr"><span class="mute">${INSTRUMENTS[k]}</span><div class="lvbtns">`
+    + x.lv[k].map(l => `<button class="lv i-${k}${lib.pick.inst === k && lib.pick.level === l.level ? ' on' : ''}${x.done.has(k + ':' + l.level) ? ' done' : ''}" data-pick="${k}:${l.level}" title="${esc(l.name + (l.description ? ': ' + l.description : ''))}">${l.level}${l.kind === 'original' ? ' Original' : ''}</button>`).join('')
+    + '</div></div>').join('');
+  const lvName = x.lv[lib.pick.inst]?.find(l => l.level === lib.pick.level)?.name || '';
+  const vlist = '<ul class="versions">' + e.versions.map(v => `<li${v.id === e.active ? ' class="on"' : ''}><span>Version ${v.id} · ${new Date(v.added).toLocaleDateString('de-DE')}`
+    + `${v.pkg.source ? ' · ' + esc(v.pkg.source) : ''}${v.note ? ' · ' + esc(v.note) : ''}</span>`
+    + (v.id === e.active ? '<b>aktiv</b>' : `<button class="small" data-act="${esc(e.title)}" data-ver="${v.id}">Aktiv setzen</button><button class="small" data-delver="${esc(e.title)}" data-ver="${v.id}">Löschen</button>`)
+    + '</li>').join('') + '</ul>';
+  box.innerHTML = `<div class="infohead">${coverHtml(b || { name: e.title }, 'wide')}<div><h3>${esc(e.title)}</h3>
+    <p class="mute">${esc([p.titleOriginal, p.composer].filter(Boolean).join(' · '))}</p>
+    <p class="mute">${b ? esc(b.name) + (p.page ? ' · S. ' + p.page : '') : 'Ohne Buch'}</p></div></div>
+    ${arr || '<p class="mute">Dieses Lied hat kein Notenblatt.</p>'}
+    <button class="pri wide" data-openpick="${esc(e.title)}">Öffnen${lib.pick.level ? ` · ${INSTRUMENTS[lib.pick.inst]} Stufe ${lib.pick.level}${lvName ? ' (' + esc(lvName) + ')' : ''}` : ''}</button>
+    <dl>${st ? `<dt>Länge</dt><dd>${st.measures} Takte · etwa ${fmtMin(st.minutes)} bei ${st.bpm} BPM</dd><dt>Noten</dt><dd>${st.notes} im Original (rechts ${st.right}, links ${st.left})</dd>` : ''}
+    <dt>Geübt</dt><dd>${x.runs.length ? `${x.runs.length}× · beste ${x.best} % · ${Math.round(practice / 60)} min` : 'noch nicht'}</dd>
+    ${x.last ? `<dt>Zuletzt</dt><dd>${new Date(x.last).toLocaleDateString('de-DE')}</dd>` : ''}
+    <dt>Marken</dt><dd>${(e.marks || []).length}</dd>${p.source ? `<dt>Quelle</dt><dd>${esc(p.source)}</dd>` : ''}</dl>
+    ${p.info ? `<p class="pre small">${esc(p.info)}</p>` : ''}
+    ${p.lyrics?.length ? `<details><summary>Weitere Strophen</summary><p class="pre small">${p.lyrics.map(esc).join('\n\n')}</p></details>` : ''}
+    <label class="inl">Buch <select data-book="${esc(e.title)}">${bookOptions(e.book || '')}</select></label>
+    <div class="row"><button data-fav="${esc(e.title)}" aria-pressed="${!!e.fav}">${e.fav ? '★ Favorit' : '☆ Favorit'}</button>
+      <button data-dl="${esc(e.title)}" title="Als Liedpaket (.mxl) mit allen Stufen, Bildern und Vorschaubild; MuseScore öffnet das Original">Herunterladen</button>
+      <button data-del="${esc(e.title)}">Löschen</button></div>
+    <details><summary>Versionen (${e.versions.length})</summary>${vlist}</details>`;
+}
+
+function renderLib() { renderBooks(); renderSongList(); renderInfo(); }
+async function renderSongs() { await loadLibrary(); renderLib(); }
+
+function libSave() { cfg = settings.set({ libBook: lib.book, libInst: lib.inst, libBookSort: lib.bookSort, libSongSort: lib.songSort }); }
+$('libSearch').oninput = e => { lib.q = e.target.value; if (lib.q.trim()) $('songsDlg').classList.add('showsongs'); renderBooks(); renderSongList(); };
+$('libInstSeg').onclick = e => {
+  const b = e.target.closest('[data-linst]'); if (!b) return;
+  lib.inst = b.dataset.linst;
+  $('libInstSeg').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+  libSave(); renderLib();
+};
+$('libMax').onchange = e => { lib.max = +e.target.value; renderLib(); };
+$('bookSort').onchange = e => { lib.bookSort = e.target.value; libSave(); renderBooks(); };
+$('songSort').onchange = e => { lib.songSort = e.target.value; libSave(); renderSongList(); };
+$('bookList').onclick = e => {
+  const b = e.target.closest('[data-shelf]'); if (!b) return;
+  lib.book = b.dataset.shelf; lib.q = ''; $('libSearch').value = ''; lib.song = null;
+  $('songsDlg').classList.remove('showsongs', 'showinfo'); $('songsDlg').classList.add('showsongs');
+  libSave(); renderLib();
+};
+$('songList').onclick = e => {
+  const s = e.target.closest('[data-song]'); if (!s) return;
+  lib.song = s.dataset.song; lib.pick = null;
+  $('songsDlg').classList.add('showinfo');
+  renderSongList(); renderInfo();
+};
+$('songList').ondblclick = async e => {
+  const s = e.target.closest('[data-song]');
+  if (s && await openPicked(s.dataset.song)) $('songsDlg').close();
+};
+$('libBack').onclick = () => {
+  const d = $('songsDlg');
+  if (d.classList.contains('showinfo')) d.classList.remove('showinfo'); else d.classList.remove('showsongs');
+};
+// Öffnen mit gewähltem Instrument und gewählter Stufe
+async function openPicked(title) {
+  const saved = await library.get(title);
+  if (!saved) return false;
+  const want = lib.pick?.title === title && lib.pick.level ? { inst: lib.pick.inst, level: lib.pick.level, scale: 10 } : {};
+  if (want.inst) songPrefs.set(title, want);
+  openPackage(toPackage(saved), want);
+  library.touch(title);
+  return true;
+}
+$('libInfo').onchange = async e => {
   const t = e.target.dataset.book;
   if (t === undefined) return;
   if (e.target.value === '__new__') { openBookDlg(null, t); return; }
   await library.setMeta(t, { book: e.target.value || null });
   renderSongs();
 };
-$('songList').onclick = async e => {
+$('libInfo').onclick = async e => {
+  const pk = e.target.closest('[data-pick]');
+  if (pk) { const [k, l] = pk.dataset.pick.split(':'); lib.pick = { ...lib.pick, inst: k, level: +l }; renderInfo(); return; }
+  const op = e.target.closest('[data-openpick]');
+  if (op) { if (await openPicked(op.dataset.openpick)) $('songsDlg').close(); return; }
+  const fav = e.target.closest('[data-fav]');
+  if (fav) { const x = libData.songs.find(s => s.e.title === fav.dataset.fav); await library.setMeta(fav.dataset.fav, { fav: !x?.e.fav }); renderSongs(); return; }
   const act = e.target.closest('[data-act]');
   if (act) {
     const p = await library.setActive(act.dataset.act, +act.dataset.ver);
@@ -749,14 +991,27 @@ $('songList').onclick = async e => {
   }
   const edit = e.target.closest('[data-editbook]')?.dataset.editbook;
   if (edit !== undefined) { openBookDlg(edit); return; }
-  const open = e.target.closest('[data-open]')?.dataset.open;
-  if (open && await openSaved(open)) { $('songsDlg').close(); return; }
   const del = e.target.closest('[data-del]');
   if (!del) return;
   if (!del.dataset.armed) { del.dataset.armed = '1'; del.textContent = 'Wirklich löschen?'; return; }
   await library.remove(del.dataset.del);
+  lib.song = null;
   renderSongs();
 };
+// Taste / springt in die Suche, Pfeile wählen Lieder, Enter öffnet
+$('songsDlg').addEventListener('keydown', async e => {
+  if (e.key === '/' && document.activeElement !== $('libSearch')) { e.preventDefault(); $('libSearch').focus(); return; }
+  if (!['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key) || ['SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
+  if (document.activeElement?.tagName === 'BUTTON' && e.key === 'Enter') return;
+  const list = libSongs().map(x => x.e.title);
+  if (!list.length) return;
+  e.preventDefault();
+  if (e.key === 'Enter') { if (lib.song && await openPicked(lib.song)) $('songsDlg').close(); return; }
+  const i = list.indexOf(lib.song);
+  lib.song = list[Math.max(0, Math.min(list.length - 1, i < 0 ? 0 : i + (e.key === 'ArrowDown' ? 1 : -1)))]; lib.pick = null;
+  renderSongList(); renderInfo();
+  $('songList').querySelector('.song.on')?.scrollIntoView({ block: 'nearest' });
+});
 
 // ---------- Buch anlegen und bearbeiten ----------
 let bookEdit = { name: null, song: null, cover: null, meta: null };
@@ -767,6 +1022,7 @@ async function openBookDlg(name, song = null) {
   $('bookDlgTitle').textContent = name ? 'Buch bearbeiten' : 'Neues Buch';
   $('bookName').value = b.name || '';
   $('bookInfo').value = b.info || '';
+  $('bookTags').value = (b.meta?.tags || []).join(', ');
   $('bookDel').hidden = !name; delete $('bookDel').dataset.armed; $('bookDel').textContent = 'Buch löschen';
   $('bookMsg').textContent = song ? `„${song}“ kommt in dieses Buch.` : '';
   showCover();
@@ -803,7 +1059,10 @@ $('bookSave').onclick = async () => {
   const name = $('bookName').value.trim();
   if (!name) { $('bookMsg').textContent = 'Bitte gib dem Buch einen Namen.'; return; }
   if (name !== bookEdit.name && shelf.some(b => b.name === name)) { $('bookMsg').textContent = 'Ein Buch mit diesem Namen gibt es schon.'; return; }
-  await bookShelf.save({ name, info: $('bookInfo').value.trim(), cover: bookEdit.cover, ...(bookEdit.meta ? { meta: bookEdit.meta } : {}) }, bookEdit.name);
+  const tags = $('bookTags').value.split(',').map(t => t.trim()).filter(Boolean);
+  const meta = { ...(bookEdit.meta || {}), tags };
+  if (!tags.length) delete meta.tags;
+  await bookShelf.save({ name, info: $('bookInfo').value.trim(), cover: bookEdit.cover, ...(Object.keys(meta).length ? { meta } : {}) }, bookEdit.name);
   if (bookEdit.song) await library.setMeta(bookEdit.song, { book: name });
   $('bookDlg').close();
   renderSongs();
@@ -828,7 +1087,8 @@ $('bookDl').onclick = async () => {
     const out = [];
     for (const [i, { e, pkg: p }] of list.entries()) {
       $('bookMsg').textContent = `Packe Lied ${i + 1} von ${list.length} …`;
-      out.push({ pkg: p, page: p.page ?? null, blob: await packSong(p) });
+      const orig = originalLevel(p, packageInstruments(p)[0]);
+      out.push({ pkg: p, page: p.page ?? null, preview: orig ? await previewPng(orig.musicxml).catch(() => null) : null });
     }
     const b = (await bookShelf.get(name)) || { name };
     const blob = await bookZip({ name, info: $('bookInfo').value.trim() || b.info, cover: bookEdit.cover, meta: b.meta }, out);
@@ -866,7 +1126,7 @@ function download(blob, name) {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 async function packSong(p) {
-  const orig = p.levels?.length ? p.levels.reduce((a, b) => (b.level > a.level ? b : a)) : null;
+  const orig = p.levels?.length ? originalLevel(p, packageInstruments(p)[0]) : null;
   const preview = orig ? await previewPng(orig.musicxml) : null;
   return songContainer(p, { preview });
 }
@@ -930,7 +1190,14 @@ $('libImport').onchange = async e => {
     renderSongs();
   } catch (err) { $('libMsg').textContent = 'Konnte die Datei nicht einlesen: ' + err.message; }
 };
-$('songsBtn').onclick = async () => { await renderSongs(); $('songsDlg').showModal(); };
+$('songsBtn').onclick = openLibrary;
+async function openLibrary() {
+  if (pkg && !lib.song) lib.song = pkg.title;
+  await renderSongs();
+  $('songsDlg').classList.remove('showsongs', 'showinfo');
+  $('songsDlg').showModal();
+  $('libSearch').focus();
+}
 
 // ---------- Einstellungen ----------
 function fillLevels(sel, value) {
