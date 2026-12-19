@@ -72,6 +72,8 @@ lieder/01-titel/gitarre/03-akkorde.musicxml …
 lieder/01-titel/vorschau.png, vorlage/… optional: Vorschaubild, Fotos der Vorlage
 ```
 
+Hat ein Lied mehrere Fassungen (z. B. den Satz aus dem Buch und eine gemeinfreie Fassung), steht es nur einmal in `songs`: `{"dir": "lieder/01-…", "title": "…", "page": 4, "note": "Satz aus dem Buch", "versions": [{"dir": "lieder/01-…-gemeinfrei", "note": "Gemeinfreie Fassung"}]}`. Beim Einlesen werden die Fassungen Versionen desselben Lieds (aktiv bleibt die erste); die Bibliothek zeigt sie als „Fassung“ zum Umschalten über den Stufen. „Buch herunterladen“ schreibt alle Versionen eines Lieds wieder als Fassungen.
+
 `kind` ist `original`, `vereinfacht` (führt zum Original hin) oder `ausgebaut` (z. B. zusätzliche Begleitung). Bücher der Version 1 (`lieder/*.mxl`, je Lied ein Liedpaket) werden weiter gelesen; „Buch herunterladen“ schreibt Version 2.
 
 Steht ein Lied mit gleichem Titel schon in einem anderen Buch, wird es beim Einlesen ein eigenes Lied mit dem Kurznamen des Buchs im Titel, z. B. „Leise rieselt der Schnee (Weihnachtslieder 1)“; `short` ist dieser Kurzname (sonst der Buchtitel).
