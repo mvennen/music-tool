@@ -18,6 +18,11 @@
 - **Buchpaket:** Ein ganzes Notenbuch als eine Datei `.mxlbook` (ZIP mit Cover, Buchangaben, alle Lieder mit ihren Stufen, siehe unten). „Lied öffnen“ oder „Liederbuch einlesen“ erkennt es, legt das Buch an und speichert alle Lieder darin, in der Reihenfolge des Buchs mit Seitenzahl. „Buch bearbeiten“ › „Buch herunterladen“ packt ein Buch wieder als Buchpaket.
 - **Bibliothek** (Knopf „Lieder“): links die Bücher mit Cover, Liedzahl, vorhandenen Instrumenten und Komplexität, Fortschritt (Anteil Lieder mit mindestens 90 %), dazu „Alle Lieder“, „Zuletzt geübt“, „Favoriten“, „Ohne Buch“. Bücher sortierst du nach Name, Komplexität, zuletzt geübt oder Fortschritt. In der Mitte die Lieder des Buchs mit Seitenzahl und je Instrument einer Punktreihe 1–10 (vorhandene Stufen, Ring = Original), sortierbar nach Buchreihenfolge, Titel, Komplexität, zuletzt geübt oder bester Quote. Rechts die Infos: Stufen zum Auswählen und Öffnen, Länge, Noten, Erfolge, Quelle, Liedtext, Buch, Favorit, Herunterladen, Löschen, Versionen. Die Suche (Taste `/`) durchsucht alle Bücher: Titel, Originaltitel, Komponist, Liedtext, Buch. Filter nach Instrument und höchster Komplexität. Auf schmalen Bildschirmen zeigt sie eine Spalte nach der anderen.
 - **Bücher:** Jedes Buch hat Name, Infos (z. B. Autor, Verlag, Notizen), Stichwörter und optional ein Cover-Bild; ohne Cover zeigt die Bibliothek ein farbiges Titelfeld.
+- **Angaben zum Lied:** In der Bibliothek rechts öffnet „Angaben bearbeiten“ einen Dialog für Titel, Originaltitel (z. B. japanisch), Übersetzung des Originaltitels, Komponist, Texter, Stichwörter, Notizen, Buch und Seite. Die Angaben gelten für alle Versionen des Lieds, auch für später eingelesene, und stehen beim Herunterladen in der Datei (`musiktool.json` bzw. `lied.json`). Die Übersetzung erscheint unter dem Titel („Original („Übersetzung“) · Komponist“) und wird mit durchsucht. Übersetzen kann die Seite nicht selbst (kein Server, keine KI): „Übersetzen ↗“ öffnet den Google Übersetzer mit dem Originaltitel, das Ergebnis trägst du ein. Ein neuer Titel benennt das Lied um: Versionen, Marken, Pads, Favorit, Buch, Erfolge, Stufe/Tonart/Zieltempo und „zuletzt geöffnet“ ziehen mit. Gibt es den Titel schon, kommt eine Meldung. Der alte Titel bleibt als Verweis gespeichert: Liest du das Lied später unter dem alten Titel wieder ein (z. B. mit einem überarbeiteten Buch), landet es als neue Version beim umbenannten Lied.
+- **Speicher und Sicherung:** Die Lieder liegen nur im Browser. Die Seite bittet den Browser um dauerhaften Speicher (beim ersten gespeicherten Lied und beim Start, wenn schon Lieder da sind); Chrome entscheidet das selbst und fragt nicht nach. In den Einstellungen steht „Speicher: dauerhaft“ oder „kann vom Browser gelöscht werden“, dazu die Belegung und das Datum der letzten Sicherung. „Liederbuch herunterladen“ gilt als Sicherung. Nach 14 Tagen ohne Sicherung erscheint über dem Notenblatt ein kleiner Hinweis mit „Jetzt sichern“, „Später“ (eine Woche Ruhe) und „Nicht mehr erinnern“ (in den Einstellungen wieder einschaltbar).
+- **Ohne Internet:** Nach dem ersten Besuch läuft der Spieler auch offline, ebenso jede Übungsseite, die schon einmal offen war (siehe „Offline“ unten). Nur die Kopplung mit dem iPad und die Schriftart brauchen Netz.
+- **Handy und iPad:** Unter 1100 px Breite steht die Kopfzeile in einer Zeile (unter 900 px nur Symbole; „Keyboard verbinden“, Hilfe und „Üben“ stehen im Menü, der MIDI-Status ist ein Punkt). In der Übungsleiste klappt „⋯“ Tempo, Marken und „Sprünge üben“ auf. Auf dem Handy ist die Leiste zwei Zeilen hoch und die Klaviatur niedriger, das Notenblatt bekommt den Rest. Ab 1100 px bleibt alles wie am Laptop.
+- **Leeres System ausblenden:** Hat eine Hand in einer Stufe gar keine Noten (z. B. Stufe „Melodie“: unten nur Pausen), zeigt das Notenblatt nur das System der anderen Hand (`js/onestaff.js`). Auf schmalen Bildschirmen (unter 900 px) ist das die Vorgabe, am Laptop lässt es sich unter „Lied anpassen“ einschalten.
 - **Instrumente und Komplexität:** Jedes Arrangement gehört zu einem Instrument (Klavier, Gitarre, Cajón) und hat eine Komplexität 1–10 (1 Melodie in Fünftonlage … 5 leichte Begleitung … 8 voller Klaviersatz). Hat ein Lied Arrangements für mehrere Instrumente, wählst du das Instrument über dem Stufen-Slider. Ältere Lieder mit Stufen 1–5 werden beim Laden umgerechnet: die App schätzt die Komplexität jeder Stufe aus den Noten (Töne pro Anschlag, beide Hände, Dichte, kurze Noten, Sprünge, Umfang; `js/complexity.js`), Fortschritt und gewählte Stufe bleiben erhalten.
 - **iPad/iPhone:** „iPad koppeln“ zeigt einen QR-Code. Mit der Kamera scannen, dann erscheint dasselbe Notenblatt auf dem iPad oder iPhone und läuft live mit (Stufe, Tonart, Position). Tippen auf eine Note dort springt am Laptop hin. Die Verbindung vermittelt der kostenlose PeerJS-Dienst, die Noten laufen direkt zwischen den Geräten (WebRTC).
 - **Fingersätze:** werden für das ganze Lied optimiert (Daumen-Untersatz, Übersetzen, Spreizungen, schwarze Tasten). Bei großen Sprüngen setzt die Hand um (Lagenwechsel), statt sich zu verbiegen; das kostet umso mehr, je weniger Zeit dafür bleibt. Fingersätze aus der Lied-Datei haben Vorrang. Tests: `node --test tests/*.test.mjs`.
@@ -78,7 +83,7 @@ Hat ein Lied mehrere Fassungen (z. B. den Satz aus dem Buch und eine gemeinfreie
 
 Steht ein Lied mit gleichem Titel schon in einem anderen Buch, wird es beim Einlesen ein eigenes Lied mit dem Kurznamen des Buchs im Titel, z. B. „Leise rieselt der Schnee (Weihnachtslieder 1)“; `short` ist dieser Kurzname (sonst der Buchtitel).
 
-Im `musiktool.json` eines Lieds sind zusätzlich erlaubt: `info` (Text zum Stück), `lyrics` (weitere Strophen), `page`, `book`, `origin`, `lyricist`. Die erste Strophe steht als `<lyric>` direkt in der MusicXML.
+Im `musiktool.json` eines Lieds sind zusätzlich erlaubt: `titleTranslation` (Übersetzung des Originaltitels), `info` (Text zum Stück), `lyrics` (weitere Strophen), `tags` (Stichwörter als Liste), `page`, `book`, `origin`, `lyricist`. Dasselbe gilt für `lied.json` im Buchpaket. Die erste Strophe steht als `<lyric>` direkt in der MusicXML.
 
 ## Liedformat (JSON, Version 2)
 
@@ -119,6 +124,23 @@ Fotos und Noten aus Büchern gehören nicht in dieses Repository.
 python3 -m http.server 8000
 ```
 und in Chrome `http://localhost:8000` öffnen.
+
+Der Service Worker (siehe „Offline“) ist auf `localhost` aus, damit beim Entwickeln nie ein alter Stand aus dem Cache kommt. Zum Testen `http://localhost:8000/?sw=1` öffnen (bleibt an, `?sw=0` schaltet ihn wieder ab und räumt den Cache weg).
+
+## Offline (Service Worker)
+
+`sw.js` im Wurzelverzeichnis, angemeldet von `js/offline.js` auf allen Seiten. Gespeichert wird nur, was von der eigenen Adresse kommt (nie Google-Schriften, Google-Anmeldung/Drive oder PeerJS):
+
+- **Seiten (HTML) und `version.json`:** erst Netz, ohne Netz aus dem Cache. Mit Netz gibt es also immer den neuesten Stand.
+- **Dateien mit `?v=<hash>`** (CSS, JS, vendor; den Anhang schreibt `tools/version.py` bei jedem Push): erst Cache. Der Hash ändert sich mit jedem Stand, eine solche Adresse ist nie veraltet; ältere Hashes derselben Datei werden gelöscht.
+- **JS/CSS ohne `?v=`** (`fm1/`, `sl-mk3.html`, Worker): erst Netz, ohne Netz aus dem Cache.
+- **Alles Übrige** (Lieder in `songs/`, Bilder, WASM, das KI-Modell in `vendor/basicpitch`): sofort aus dem Cache und im Hintergrund auffrischen. Das KI-Modell (etwa 3 MB) wird erst gespeichert, wenn „Aufnehmen“ geöffnet wurde.
+
+Bei der Installation liest der Service Worker `index.html` und lädt alles vor, was der Spieler braucht (samt Beispiellied); beim ersten Besuch einer Seite nennt sie ihm außerdem, was sie schon geladen hat. `tools/version.py` und der Workflow bleiben unverändert: neue Dateien in `js/` kommen von selbst in die Import-Map.
+
+## Speicher im Browser
+
+Lieder und Bücher liegen in IndexedDB (`musiktool`), der Rest im localStorage unter `musiktool:v1:…`: `settings`, `progress` (Erfolge je Titel), `songPrefs` (Stufe, Tonart, Zieltempo je Titel), `aliases` (alter Titel → heutiger Titel nach dem Umbenennen), `backup` (Datum der letzten Sicherung). Alles, was nach Titel abgelegt ist, schlüsselt `renameSongKeys(alt, neu)` in `js/storage.js` um. Wer an anderer Stelle sichert (z. B. Google Drive), ruft danach `backupDone()` aus `js/storage.js` auf: das merkt das Datum und meldet es der Seite über das Ereignis `musiktool:backup`.
 
 ## SL MK3 Testseite
 

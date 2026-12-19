@@ -35,6 +35,7 @@
       <div id="menu" hidden>
         <label class="btn">Lied öffnen …<input id="file" type="file" accept=".mxl,.mxlbook,.json,.musicxml,.xml,.zip" hidden></label>
         <button id="demo">Beispiel laden</button>
+        <button id="connectMenu" class="narrow">Keyboard verbinden</button>
         <button id="progressBtn">Erfolge</button>
         <button id="linkBtn" title="Noten parallel auf iPad oder iPhone anzeigen">iPad koppeln</button>
         <hr>
@@ -53,6 +54,7 @@
 
 <main id="main">
   <div id="stage">
+    <div id="backupHint" class="hint" role="status" hidden><span id="backupHintText"></span><span class="row"><button id="backupHintDo" class="small pri">Jetzt sichern</button><button id="backupHintLater" class="small" title="In einer Woche wieder erinnern">Später</button><button id="backupHintOff" class="small" title="Lässt sich in den Einstellungen wieder einschalten">Nicht mehr erinnern</button></span></div>
     <div id="sheet" aria-label="Notenblatt"><p id="sheetMsg" class="mute"></p></div>
     <canvas id="roll" aria-label="Notenbahn und Klaviatur"></canvas>
     <div id="guitar" aria-label="Griffbrett"></div>
@@ -65,6 +67,8 @@
       <div class="seg wide" role="radiogroup" aria-label="Lage der linken Hand"><button data-combo="compact" title="Linke Hand eine (oder zwei) Oktaven höher notiert, Hinweis 8vb: wenig Hilfslinien">Kompakt 8vb</button><button data-combo="real" title="Echte Tonhöhe, tiefe Noten mit Hilfslinien">Echte Tonhöhe</button></div></div>
     <label class="check" id="colorBox" title="Alle Noten zart blau (rechts) und grün (links) wie die LEDs; die Noten, die dran sind, kräftig">
       <input type="checkbox" id="handColors"> Hände farbig</label>
+    <label class="check" id="emptyBox" title="Hat eine Hand in dieser Stufe keine Noten (z. B. Stufe „Melodie“: unten nur Pausen), zeigt das Notenblatt nur das System der anderen Hand">
+      <input type="checkbox" id="hideEmpty"> Leeres System ausblenden</label>
     <div class="field" id="instBox" hidden>Instrument
       <div class="seg wide" id="instSeg" role="radiogroup" aria-label="Instrument"></div></div>
     <label class="field" id="levelBox">Stufe <b id="levelName">–</b><input id="level" type="range" min="0" max="4" step="1" value="0" aria-label="Stufe (Komplexität 1–10)"></label>
@@ -95,7 +99,7 @@
   <div class="seg hands" role="radiogroup" aria-label="Was du spielst" title="Am SL: Track ◀/▶">
     <button data-hands="L">Links</button><button data-hands="RL" class="on">Beide</button><button data-hands="R">Rechts</button>
   </div>
-  <div class="seg">
+  <div class="seg rare">
     <button id="drillBtn" aria-pressed="false" title="Nur die Lagenwechsel üben: letzter Ton vor und erster Ton nach jedem Sprung der Hand, im Lernmodus und in Schleife">Sprünge üben</button>
   </div>
   <div class="tp">
@@ -105,8 +109,9 @@
     <button id="fwd" class="round" title="Takt vor (→, am SL: ▶▶)" aria-label="Takt vor"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 6l6 6-6 6M5 6l6 6-6 6"/></svg></button>
   </div>
   <div class="pos"><b id="pos">Takt –</b><span id="stats"></span></div>
-  <label class="tempo" title="Übungstempo in Prozent vom Zieltempo">Tempo <input id="tempo" type="range" min="0.3" max="1.2" step="0.05" value="0.7"> <b id="tempoVal">70 %</b></label>
-  <div class="marks">
+  <button id="barMore" class="icon" aria-expanded="false" title="Tempo, Marken, Sprünge üben" aria-label="Mehr: Tempo, Marken, Sprünge üben"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg></button>
+  <label class="tempo rare" title="Übungstempo in Prozent vom Zieltempo">Tempo <input id="tempo" type="range" min="0.3" max="1.2" step="0.05" value="0.7"> <b id="tempoVal">70 %</b></label>
+  <div class="marks rare">
     <button id="markBtn" class="icon" title="Marke am Anfang dieses Takts setzen oder entfernen (Taste M)" aria-label="Marke setzen">◆</button>
     <select id="markSel" title="Zu einer Marke springen" aria-label="Zu Marke springen"><option value="">Marken</option></select>
   </div>
@@ -128,13 +133,18 @@
   <div class="row"><button id="footLearn">Footswitch erkennen</button> <span class="mute" id="footInfo"></span></div>
   <p class="mute">„Haltepedal“: Der Spieler reagiert nicht auf das Pedal, es hält nur den Klang (in GarageBand und beim Ton über MIDI). Für die Footswitch-Buchse einmal „Footswitch erkennen“ drücken und das Pedal treten.</p>
   <div class="row"><button id="slResync" title="Hilft, wenn nach dem Standby alle Tasten blau leuchten">Keyboard neu einrichten</button> <button id="diagCopy">Diagnose kopieren</button> <span class="mute" id="diagInfo"></span></div>
+  <h3>Speicher und Sicherung</h3>
+  <p id="storeLine">Speicher: wird geprüft …</p>
+  <p id="backupLine" class="mute"></p>
+  <div class="row"><button id="persistBtn" hidden title="Bittet den Browser, die Lieder nicht von selbst zu löschen">Dauerhaft speichern</button><button id="backupNow" title="Alle Lieder, Bücher, Marken und Erfolge in einer ZIP-Datei">Liederbuch herunterladen</button> <span class="mute" id="backupMsg"></span></div>
+  <label><input type="checkbox" id="backupHintOn"> An die Sicherung erinnern (nach 14 Tagen ohne)</label>
   <div class="row"><button id="clearProgress">Alle Erfolge löschen</button><button data-close class="pri">Fertig</button></div>
 </dialog>
 <dialog id="songsDlg" class="lib" aria-labelledby="libH">
   <header class="libhead">
     <button id="libBack" class="icon back" aria-label="Zurück">‹</button>
     <h2 id="libH">Bibliothek</h2>
-    <label class="search"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="sr">Lieder suchen</span><input id="libSearch" type="search" placeholder="Lied, Originaltitel, Komponist, Liedtext, Buch …  ( / )" autocomplete="off"></label>
+    <label class="search"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span class="sr">Lieder suchen</span><input id="libSearch" type="search" placeholder="Lied, Originaltitel, Übersetzung, Komponist, Stichwort, Liedtext, Buch …  ( / )" autocomplete="off"></label>
     <div class="seg" id="libInstSeg" role="group" aria-label="Instrument"><button data-linst="" class="on">Alle</button><button data-linst="klavier">Klavier</button><button data-linst="gitarre">Gitarre</button><button data-linst="cajon">Cajón</button></div>
     <label class="inl">Komplexität <select id="libMax"><option value="10">alle</option><option value="2">bis 2</option><option value="3">bis 3</option><option value="5">bis 5</option><option value="7">bis 7</option></select></label>
     <button data-close class="icon" aria-label="Bibliothek schließen">✕</button>
@@ -166,6 +176,21 @@
   <div class="coverbox"><div id="coverPrev"></div><div class="row"><label class="btn">Cover wählen<input id="coverFile" type="file" accept="image/*" hidden></label><button id="coverDel">Cover entfernen</button></div></div>
   <p id="bookMsg" class="mute"></p>
   <div class="row"><button id="bookDl" title="Cover, Buchangaben und alle Lieder des Buchs mit ihren Stufen als Buchpaket (.mxlbook)">Buch herunterladen</button><button id="bookDel">Buch löschen</button><button data-close>Abbrechen</button><button id="bookSave" class="pri">Speichern</button></div>
+</dialog>
+<dialog id="songDlg" class="form" aria-labelledby="songDlgH">
+  <h2 id="songDlgH">Angaben zum Lied</h2>
+  <p class="mute">Gilt für alle Versionen dieses Lieds und wird mit dem Lied heruntergeladen.</p>
+  <label>Titel <input id="siTitle" autocomplete="off"></label>
+  <label>Originaltitel <input id="siOrig" autocomplete="off" placeholder="z. B. いつも何度でも"></label>
+  <label>Übersetzung des Originaltitels
+    <span class="row"><input id="siTrans" autocomplete="off" placeholder="z. B. Immer und immer wieder"><a id="siTransLink" class="btn small" target="_blank" rel="noopener" title="Öffnet den Google Übersetzer mit dem Originaltitel in einem neuen Tab. Das Ergebnis trägst du hier ein.">Übersetzen ↗</a></span></label>
+  <label>Komponist <input id="siComposer" autocomplete="off"></label>
+  <label>Texter <input id="siLyricist" autocomplete="off"></label>
+  <label>Stichwörter <input id="siTags" autocomplete="off" placeholder="z. B. Film, Walzer (mit Komma trennen)"></label>
+  <label>Notizen <textarea id="siInfo" rows="4" placeholder="Infos zum Stück, Übehinweise …"></textarea></label>
+  <div class="row two"><label>Buch <select id="siBook"></select></label><label>Seite <input id="siPage" type="number" min="1" step="1" inputmode="numeric"></label></div>
+  <p id="siMsg" class="warn" role="alert"></p>
+  <div class="row"><button data-close>Abbrechen</button><button id="siSave" class="pri">Speichern</button></div>
 </dialog>
 <dialog id="staleDlg" aria-labelledby="staleH">
   <h2 id="staleH">Alte Lieder im Buch</h2>
@@ -205,6 +230,7 @@
   <ul id="progressList" class="list"></ul>
   <div class="row"><button data-close class="pri">Schließen</button></div>
 </dialog>
+<script type="module" src="js/offline.js"></script>
 <script type="module" src="js/app.js?v=2a8737d"></script>
 </body>
 </html>
