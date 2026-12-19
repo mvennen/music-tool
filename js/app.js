@@ -734,6 +734,16 @@ const genCover = (name, cls = '') => `<span class="gcover ${cls}" style="--h:${h
 const coverHtml = (b, cls = '') => (b?.cover ? `<img class="gcover ${cls}" src="${b.cover}" alt="">` : genCover(b?.name || '♪', cls));
 
 // Alles laden und je Lied die Kennzahlen für Filter, Suche und Anzeige vorbereiten
+const MAJOR = { '-6': 'Ges', '-5': 'Des', '-4': 'As', '-3': 'Es', '-2': 'B', '-1': 'F', 0: 'C', 1: 'G', 2: 'D', 3: 'A', 4: 'E', 5: 'H', 6: 'Fis' };
+const MINOR = { '-6': 'es', '-5': 'b', '-4': 'f', '-3': 'c', '-2': 'g', '-1': 'd', 0: 'a', 1: 'e', 2: 'h', 3: 'fis', 4: 'cis', 5: 'gis', 6: 'dis' };
+// Tonart des Originals (erste <key> der Noten), z. B. „G-Dur“
+function keyName(p) {
+  const xml = (p.levels.find(l => l.kind === 'original') || p.levels[p.levels.length - 1])?.musicxml || '';
+  const f = xml.match(/<fifths>\s*(-?\d+)\s*<\/fifths>/)?.[1];
+  if (f == null) return '';
+  return /<mode>\s*minor/.test(xml.slice(0, 4000)) ? `${MINOR[f]}-Moll` : `${MAJOR[f]}-Dur`;
+}
+
 async function loadLibrary() {
   const list = await library.all();
   shelf = await bookShelf.all();
@@ -749,7 +759,14 @@ async function loadLibrary() {
     const best = runs.reduce((m, r) => Math.max(m, accuracy(r)), 0);
     const last = runs.length ? runs[runs.length - 1].date : null;
     const hay = norm([e.title, p.titleOriginal, p.composer, p.lyricist, p.origin, p.info, ...(p.lyrics || []), e.book, ...(p.tags || [])].join(' '));
-    return { e, p, runs, lv, orig, done, best, last, hay, cx: Math.min(...Object.values(orig).filter(Boolean), 10) };
+    // Fassungen (Versionen) mit eigenen Stufen und Tonart, damit die Liste alle zeigt
+    const vers = (e.versions || []).length > 1 ? e.versions.map(v => {
+      const vp = toPackage(v.pkg), vlv = {};
+      for (const l of vp.levels) (vlv[instrumentOf(l)] ||= []).push(l);
+      const vorig = Object.fromEntries(Object.keys(vlv).map(k => [k, originalLevel(vp, k)?.level]));
+      return { id: v.id, note: v.note || `Version ${v.id}`, on: v.id === e.active, lv: vlv, orig: vorig, done, key: keyName(vp) };
+    }) : null;
+    return { e, p, runs, lv, orig, done, best, last, hay, vers, cx: Math.min(...Object.values(orig).filter(Boolean), 10) };
   });
   const books = shelf.map(b => {
     const s = songs.filter(x => x.e.book === b.name);
@@ -852,9 +869,10 @@ function renderSongList() {
     const sub = [x.p.titleOriginal, x.p.composer].filter(Boolean).join(' · ');
     return head + `<li><button class="song${lib.song === x.e.title ? ' on' : ''}" data-song="${esc(x.e.title)}">
       <span class="no">${esc(no)}</span>
-      <span class="st"><b>${mark(x.e.title)}${x.e.fav ? ' <span class="fav" title="Favorit">★</span>' : ''}${pkg?.title === x.e.title ? ' <span class="pill small">offen</span>' : ''}${x.e.versions?.length > 1 ? ` <span class="pill small" title="${esc(x.e.versions.map(v => v.note || 'Version ' + v.id).join(' · '))}">${x.e.versions.length} Fassungen</span>` : ''}</b><span class="mute">${mark(sub)}</span></span>
-      <span class="dots">${dots(x)}</span>
-      <span class="best mute">${x.best ? `beste ${x.best} %` : 'neu'}</span></button></li>`;
+      <span class="st"><b>${mark(x.e.title)}${x.e.fav ? ' <span class="fav" title="Favorit">★</span>' : ''}${pkg?.title === x.e.title ? ' <span class="pill small">offen</span>' : ''}</b><span class="mute">${mark(sub)}</span></span>
+      <span class="dots">${x.vers ? '' : dots(x)}</span>
+      <span class="best mute">${x.best ? `beste ${x.best} %` : 'neu'}</span>${x.vers ? `<span class="fass">${x.vers.map(v =>
+        `<span class="fv${v.on ? ' on' : ''}" data-fass="${v.id}" title="${v.on ? 'Aktive Fassung' : 'Diese Fassung wählen'}"><span class="fn">${esc(v.note)}${v.key ? ` <span class="mute">· ${esc(v.key)}</span>` : ''}</span><span class="dots">${dots(v)}</span></span>`).join('')}</span>` : ''}</button></li>`;
   }).join('') || `<li class="mute empty">${libData.songs.length ? 'Kein Lied passt zur Suche und den Filtern.' : 'Noch keine Lieder. Lade eins mit „Lied öffnen“ oder lies ein Buch ein.'}</li>`;
 }
 
@@ -934,8 +952,16 @@ $('bookList').onclick = e => {
   $('songsDlg').classList.remove('showsongs', 'showinfo'); $('songsDlg').classList.add('showsongs');
   libSave(); renderLib();
 };
-$('songList').onclick = e => {
+$('songList').onclick = async e => {
   const s = e.target.closest('[data-song]'); if (!s) return;
+  const fv = e.target.closest('[data-fass]');
+  if (fv && !fv.classList.contains('on')) {
+    const p = await library.setActive(s.dataset.song, +fv.dataset.fass);
+    if (p && pkg?.title === s.dataset.song) openPackage(toPackage(p));
+    lib.song = s.dataset.song; lib.pick = null;
+    $('songsDlg').classList.add('showinfo');
+    await renderSongs(); return;
+  }
   lib.song = s.dataset.song; lib.pick = null;
   $('songsDlg').classList.add('showinfo');
   renderSongList(); renderInfo();
